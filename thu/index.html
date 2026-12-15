@@ -264,7 +264,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.6.0";
+  var ENV_VERSION = "6.7.0";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -527,6 +527,7 @@ function authApplyUser_() {
   if (typeof APP_STATE !== 'undefined' && APP_STATE) APP_STATE.mtnPending = null;
   if (typeof refreshMtnPending_ === 'function') { refreshMtnPending_(); startMtnPendingTimer_(); }
   // 6.6.0: Duyệt & đề xuất — số đỏ, dải ở Tổng quan, nhãn nút Xuất kho; tự làm mới 5 phút
+  if (typeof loadBalance_ === 'function') loadBalance_(); // 6.7.0: cân đối xuất nhập tồn (chỉ BALANCE_VIEW)
   if (typeof refreshApprovals_ === 'function') { AP.box = null; AP.resubmit = null; refreshApprovals_(); startApprovalTimer_(); outboundApplyPerm_(); }
 }
 
@@ -823,7 +824,7 @@ function adminTempHtml_(username, tempPassword, note) {
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#searchTab" type="button" role="tab" title="Tra cứu & Lịch sử"><i class="ti ti-search"></i><span>Tra cứu & Lịch sử</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.6.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.7.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -955,6 +956,7 @@ function adminTempHtml_(username, tempPassword, note) {
 
   <!-- KPI (chung cho mọi góc nhìn) -->
   <div id="dashApproval"></div>
+  <div id="dashBalance"></div>
   <div class="kpi-grid" id="dashKpis"></div>
 
   <!-- GÓC NHÌN A: ĐIỀU PHỐI -->
@@ -1333,6 +1335,7 @@ function adminTempHtml_(username, tempPassword, note) {
     if (Array.isArray(response.vendorInventory)) APP_STATE.vendorInventory = response.vendorInventory;
     if (Array.isArray(response.issuedInventory)) APP_STATE.issuedInventory = response.issuedInventory;
     if (response.approvalReserved) APP_STATE.approvalReserved = response.approvalReserved; // 6.6.0: giữ chỗ bởi phiếu chờ duyệt
+    if (typeof BAL !== 'undefined' && BAL.data && typeof balRender_ === 'function') setTimeout(balRender_, 0); // 6.7.0: đối chiếu lại với tồn mới
     if (response.searchIndex) APP_STATE.searchIndex = response.searchIndex; if (response.analyticsData) APP_STATE.analyticsData = response.analyticsData;
   }
 
@@ -6579,6 +6582,244 @@ function apSubmitNextAction_(ids, nextAction) {
 document.addEventListener('DOMContentLoaded', function () {
   var sel = document.getElementById('outOutboundType'); if (sel) sel.addEventListener('change', outboundApplyPerm_);
 });
+</script>
+
+<style>
+  /* ===== Cân đối xuất nhập tồn (6.7.0) — máy tính: thác nước + thanh %; điện thoại: bảng cộng trừ + thanh % ===== */
+  #dashBalance .bal-card { background: #fff; border: 1px solid var(--bd-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  #dashBalance .bal-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 12px; }
+  #dashBalance .bal-title { font-weight: 700; color: var(--bd-navy); font-size: 16px; }
+  #dashBalance .bal-title small { font-weight: 600; color: var(--st-info); font-size: 12px; }
+  #dashBalance .bal-formula { color: var(--bd-muted); font-size: 12.5px; margin: 2px 0 8px; }
+  #dashBalance .bal-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  #dashBalance .bal-filters .form-select, #dashBalance .bal-filters .form-control { width: auto; min-width: 0; font-size: 13px; padding-top: 3px; padding-bottom: 3px; }
+  #dashBalance .bal-chart { position: relative; height: 270px; }
+  #dashBalance .bal-list { display: none; }
+  #dashBalance .bal-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--bd-border-2); cursor: pointer; }
+  #dashBalance .bal-row .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+  #dashBalance .bal-row .track { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--bd-subtle); overflow: hidden; }
+  #dashBalance .bal-row .track span { display: block; height: 100%; border-radius: 3px; }
+  #dashBalance .bal-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--bd-muted); margin: 6px 0 4px; }
+  #dashBalance .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  #dashBalance .bal-place-bar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; gap: 2px; margin-top: 6px; }
+  #dashBalance .bal-place-bar div { cursor: pointer; min-width: 3px; }
+  #dashBalance .bal-place-leg { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 14px; font-size: 12.5px; color: var(--bd-muted); margin: 8px 0 12px; }
+  #dashBalance .bal-place-leg span { cursor: pointer; } #dashBalance .bal-place-leg b { color: var(--bd-text); }
+  #dashBalance .bal-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  #dashBalance .bal-kpi { background: var(--bd-subtle); border-radius: 6px; padding: 10px 12px; }
+  #dashBalance .bal-kpi .l { font-size: 12.5px; color: var(--bd-muted); } #dashBalance .bal-kpi .n { font-size: 22px; font-weight: 700; color: var(--bd-navy); }
+  #dashBalance .bal-kpi .s { font-size: 12px; color: var(--bd-muted); }
+  #dashBalance .bal-kpi.ok .n { color: var(--st-ok); } #dashBalance .bal-kpi.crit .n { color: var(--st-crit); } #dashBalance .bal-kpi.warn .n { color: var(--st-warn); }
+  #balDetailModal .bal-cards { display: none; }
+  #balDetailModal .bal-c { border: 1px solid var(--bd-border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+  #balDetailModal th.sortable { cursor: pointer; white-space: nowrap; }
+  @media (max-width: 991.98px) { #dashBalance .bal-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 767.98px) {
+    #dashBalance .bal-chart, #dashBalance .bal-legend { display: none; } #dashBalance .bal-list { display: block; }
+    #dashBalance .bal-filters { width: 100%; } #dashBalance .bal-filters .form-select { flex: 1 1 30%; }
+    #balDetailModal .bal-table { display: none; } #balDetailModal .bal-cards { display: block; }
+  }
+</style>
+<script>
+/* =====================================================================
+ * CÂN ĐỐI XUẤT NHẬP TỒN (6.7.0 — docs/decisions/670_Can_doi_xuat_nhap_ton.md, duyệt 15/12/2026)
+ * Chỉ LOG Lead / Quản trị (quyền BALANCE_VIEW). Mặc định đếm SỐ MÓN; chọn đơn vị → số lượng thật.
+ * Bấm cột / đoạn thanh → hộp chi tiết, xếp MỚI NHẤT TRƯỚC.
+ * ===================================================================== */
+var BAL = { data: null, chart: null, opt: { preset: 'MONTH', asset: '', unit: '', from: '', to: '' }, detail: null, sortDesc: true };
+var BAL_COLORS = { total: '#1D4477', up: '#1E8E5A', down: '#C46A1B', adj: '#8A94A6' };
+var BAL_PLACE_COLORS = { READY: '#1D4477', DECIDE: '#E0A800', REPAIR: '#6A4CE2', SCRAP: '#C62828', OTHER: '#8A94A6', PENDING: '#00A3A3', VENDOR: '#1E8E5A' };
+
+function balEsc_(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function balFmt_(v) { var n = Number(v || 0); return Math.abs(n % 1) > 1e-9 ? n.toLocaleString('vi-VN', { maximumFractionDigits: 2 }) : n.toLocaleString('vi-VN'); }
+function balUnitLabel_() { return BAL.data && BAL.data.mode === 'QTY' ? BAL.data.unit : 'món'; }
+function balIso_(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+/** Kỳ theo lựa chọn nhanh → {from, to}. */
+function balRange_(p) {
+  var t = new Date(), y = t.getFullYear(), m = t.getMonth();
+  switch (p) {
+    case 'PREV_MONTH': return { from: balIso_(new Date(y, m - 1, 1)), to: balIso_(new Date(y, m, 0)) };
+    case 'QUARTER': { var q = Math.floor(m / 3) * 3; return { from: balIso_(new Date(y, q, 1)), to: balIso_(t) }; }
+    case 'YTD': return { from: balIso_(new Date(y, 0, 1)), to: balIso_(t) };
+    case 'PREV_YEAR': return { from: (y - 1) + '-01-01', to: (y - 1) + '-12-31' };
+    case 'CUSTOM': return { from: BAL.opt.from, to: BAL.opt.to };
+    default: return { from: balIso_(new Date(y, m, 1)), to: balIso_(t) };
+  }
+}
+function balQuery_() { var r = balRange_(BAL.opt.preset); return { from: r.from, to: r.to, asset: BAL.opt.asset, unit: BAL.opt.unit }; }
+
+function balShell_() {
+  var host = document.getElementById('dashBalance'); if (!host) return null;
+  if (!document.getElementById('balCard')) {
+    host.innerHTML = '<div class="bal-card" id="balCard">' +
+      '<div class="bal-head"><div><div class="bal-title">Cân đối xuất nhập tồn <small>· bấm cột để xem từng món</small></div>' +
+      '<div class="bal-formula" id="balFormula">Tồn đầu + Nhập từ giàn + Nhận về từ vendor − Gửi vendor − Trả giàn − Thanh lý − Xuất khác ± Điều chỉnh = Tồn cuối (kho VTB)</div></div>' +
+      '<div class="bal-filters">' +
+        '<select class="form-select" id="balPreset" onchange="balSetOpt_(\'preset\', this.value)"><option value="MONTH">Tháng này</option><option value="PREV_MONTH">Tháng trước</option><option value="QUARTER">Quý này</option><option value="YTD">Từ đầu năm</option><option value="PREV_YEAR">Năm trước</option><option value="CUSTOM">Chọn ngày…</option></select>' +
+        '<input type="date" class="form-control d-none" id="balFrom" onchange="balSetOpt_(\'from\', this.value)"><input type="date" class="form-control d-none" id="balTo" onchange="balSetOpt_(\'to\', this.value)">' +
+        '<select class="form-select" id="balAsset" onchange="balSetOpt_(\'asset\', this.value)"><option value="">Mọi giàn</option></select>' +
+        '<select class="form-select" id="balUnit" onchange="balSetOpt_(\'unit\', this.value)"><option value="">Số món</option></select>' +
+        '<button class="btn btn-sm btn-outline-secondary" type="button" title="Làm mới" onclick="loadBalance_()"><i class="ti ti-refresh"></i></button>' +
+      '</div></div>' +
+      '<div class="bal-chart"><canvas id="balChart" role="img" aria-label="Biểu đồ thác nước cân đối xuất nhập tồn kho VTB"></canvas></div>' +
+      '<div class="bal-legend"><span><span class="sw" style="background:' + BAL_COLORS.total + '"></span>Tồn đầu / cuối</span><span><span class="sw" style="background:' + BAL_COLORS.up + '"></span>Tăng</span><span><span class="sw" style="background:' + BAL_COLORS.down + '"></span>Giảm</span><span><span class="sw" style="background:' + BAL_COLORS.adj + '"></span>Điều chỉnh</span></div>' +
+      '<div class="bal-list" id="balList"></div>' +
+      '<div class="fw-bold mt-2" style="color:var(--bd-navy)" id="balPlaceTitle">Hàng đang ở đâu (cuối kỳ)</div>' +
+      '<div class="bal-place-bar" id="balPlaceBar"></div><div class="bal-place-leg" id="balPlaceLeg"></div>' +
+      '<div class="bal-kpis" id="balKpis"></div><div class="small text-muted mt-2" id="balNote"></div></div>';
+  }
+  return host;
+}
+
+function balSetOpt_(k, v) {
+  BAL.opt[k] = v;
+  var custom = BAL.opt.preset === 'CUSTOM';
+  ['balFrom', 'balTo'].forEach(function (id) { var el = document.getElementById(id); if (el) el.classList.toggle('d-none', !custom); });
+  if (k === 'preset' && custom && (!BAL.opt.from || !BAL.opt.to)) { var r = balRange_('MONTH'); BAL.opt.from = r.from; BAL.opt.to = r.to; document.getElementById('balFrom').value = r.from; document.getElementById('balTo').value = r.to; }
+  loadBalance_();
+}
+
+function loadBalance_() {
+  var host = document.getElementById('dashBalance'); if (!host) return;
+  if (!(typeof authHas === 'function' && authHas('BALANCE_VIEW'))) { host.innerHTML = ''; BAL.data = null; return; }
+  balShell_();
+  var note = document.getElementById('balNote'); if (note) note.textContent = 'Đang tính…';
+  apiCall('balance.summary', balQuery_()).then(function (d) { BAL.data = d; balRender_(); })
+    .catch(function (e) { if (note) note.textContent = (e && e.message) || 'Không tải được cân đối.'; });
+}
+
+function balRender_() {
+  var d = BAL.data; if (!d) return;
+  var as = document.getElementById('balAsset'), un = document.getElementById('balUnit');
+  if (as && as.options.length <= 1) (d.options.assets || []).forEach(function (a) { as.insertAdjacentHTML('beforeend', '<option>' + balEsc_(a) + '</option>'); });
+  if (un && un.options.length <= 1) (d.options.units || []).forEach(function (u) { un.insertAdjacentHTML('beforeend', '<option value="' + balEsc_(u) + '">Số lượng ' + balEsc_(u) + '</option>'); });
+  var U = balUnitLabel_();
+  // --- Thác nước (máy tính) ---
+  var run = 0, bars = [], cols = [];
+  d.steps.forEach(function (s) {
+    if (s.kind === 'total') { bars.push([0, s.value]); run = s.value; cols.push(BAL_COLORS.total); }
+    else { var sign = s.kind === 'down' ? -1 : 1, nv = run + sign * s.value; bars.push([Math.min(run, nv), Math.max(run, nv)]); run = nv; cols.push(BAL_COLORS[s.kind]); }
+  });
+  var cv = document.getElementById('balChart');
+  if (cv && typeof Chart !== 'undefined') {
+    if (BAL.chart) BAL.chart.destroy();
+    BAL.chart = new Chart(cv, { type: 'bar',
+      data: { labels: d.steps.map(function (s) { var w = s.label.split(' '); if (w.length < 3) return s.label; var h = Math.ceil(w.length / 2); return [w.slice(0, h).join(' '), w.slice(h).join(' ')]; }), datasets: [{ data: bars, backgroundColor: cols, borderRadius: 4, borderSkipped: false, maxBarThickness: 64 }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: { duration: 250 },
+        onClick: function (e, els) { if (els && els.length) balOpenDetail_(d.steps[els[0].index].key); },
+        onHover: function (e, els) { e.native.target.style.cursor = els && els.length ? 'pointer' : 'default'; },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (c) { var s = d.steps[c.dataIndex]; return (s.kind === 'down' ? '−' : (s.kind === 'up' ? '+' : (s.kind === 'adj' && s.value > 0 ? '+' : ''))) + balFmt_(s.value) + ' ' + U + (s.kind !== 'total' && d.mode === 'ITEMS' ? '' : ''); } } } },
+        scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, font: { size: 11 } } }, y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  }
+  // --- Bảng cộng trừ (điện thoại) ---
+  var maxV = Math.max.apply(null, d.steps.map(function (s) { return Math.abs(s.value); }).concat([1]));
+  document.getElementById('balList').innerHTML = d.steps.map(function (s) {
+    var sign = s.kind === 'down' ? '− ' : (s.kind === 'up' ? '+ ' : (s.kind === 'adj' ? (s.value >= 0 ? '± +' : '± ') : ''));
+    return '<div class="bal-row" onclick="balOpenDetail_(\'' + s.key + '\')"><span>' + balEsc_(s.label) + '</span><span class="v">' + sign + balFmt_(s.value) + ' <small class="text-muted fw-normal">' + balEsc_(U) + '</small></span>' +
+      '<div class="track"><span style="width:' + Math.max(2, Math.abs(s.value) / maxV * 100) + '%;background:' + BAL_COLORS[s.kind] + '"></span></div></div>';
+  }).join('');
+  // --- Hàng đang ở đâu ---
+  var pl = d.places.filter(function (p) { return p.value > 0; });
+  document.getElementById('balPlaceTitle').textContent = 'Hàng đang ở đâu (ngày ' + balDmy_(d.period.to) + ', ' + balFmt_(d.placeTotal) + ' ' + U + ')';
+  document.getElementById('balPlaceBar').innerHTML = pl.length ? pl.map(function (p) {
+    return '<div title="' + balEsc_(p.label + ': ' + balFmt_(p.value) + ' ' + U + ' · ' + p.pct + '%') + '" style="flex:' + p.value + ';background:' + BAL_PLACE_COLORS[p.key] + '" onclick="balOpenDetail_(\'PLACE:' + p.key + '\')"></div>';
+  }).join('') : '<div style="flex:1;background:var(--bd-subtle)"></div>';
+  document.getElementById('balPlaceLeg').innerHTML = pl.map(function (p) {
+    return '<span onclick="balOpenDetail_(\'PLACE:' + p.key + '\')"><span class="sw" style="background:' + BAL_PLACE_COLORS[p.key] + '"></span>' + balEsc_(p.label) + ' <b>' + balFmt_(p.value) + '</b> · ' + p.pct + '%</span>';
+  }).join('') || '<span>Không có hàng trong kho hay ở vendor.</span>';
+  // --- Ô chỉ số ---
+  var k = d.kpi, diff = balIntegrity_(d);
+  var tiles = [
+    diff === null ? { c: '', l: 'Sai lệch chưa giải thích', n: '—', s: 'chỉ đối chiếu khi kỳ đến hôm nay' }
+                  : { c: diff === 0 ? 'ok' : 'crit', l: 'Sai lệch chưa giải thích', n: balFmt_(diff) + ' món', s: diff === 0 ? 'sổ giao dịch khớp tồn kho hiện tại' : 'tồn cuối tính từ sổ khác tồn kho hiện tại' },
+    { c: k.vendorOld ? 'crit' : 'ok', l: 'Ở vendor quá ' + k.vendorOldDays + ' ngày', n: balFmt_(k.vendorOld) + ' món', s: k.vendorItems ? k.vendorOldPct + '% hàng đang sửa (' + k.vendorItems + ' món)' : 'không có hàng ở vendor' },
+    { c: '', l: 'Tỷ lệ xuất trong kỳ', n: k.outRatePct + '%', s: balFmt_(k.outValue) + ' xuất / ' + balFmt_(k.throughValue) + ' ' + U + ' qua kho' },
+    { c: k.changePct === null ? '' : (k.changePct > 0 ? 'warn' : 'ok'), l: 'Tồn VTB so với đầu kỳ', n: k.changePct === null ? '—' : (k.changePct > 0 ? '+' : '') + k.changePct + '%', s: balFmt_(k.open) + ' → ' + balFmt_(k.close) + ' ' + U }
+  ];
+  document.getElementById('balKpis').innerHTML = tiles.map(function (t) { return '<div class="bal-kpi ' + t.c + '"><div class="l">' + balEsc_(t.l) + '</div><div class="n">' + balEsc_(t.n) + '</div><div class="s">' + balEsc_(t.s) + '</div></div>'; }).join('');
+  var adj = d.steps.filter(function (s) { return s.key === 'ADJ'; })[0];
+  document.getElementById('balNote').textContent = 'Kỳ ' + balDmy_(d.period.from) + ' – ' + balDmy_(d.period.to) + (d.asset ? ' · giàn ' + d.asset : '') +
+    (d.mode === 'ITEMS' && d.partialItems ? ' · Điều chỉnh gồm ' + d.partialItems + ' món xuất/nhập một phần (vẫn còn tồn).' : '') +
+    (adj && adj.value && d.mode === 'QTY' ? ' · Điều chỉnh: sửa / hủy chứng từ trong kỳ.' : '') + ' · Kế hoạch theo giá trị hiện tại.';
+}
+function balDmy_(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
+
+/** Đối chiếu tồn cuối (tính từ sổ) với tồn kho trên màn hình — chỉ khi kỳ gồm hôm nay. */
+function balIntegrity_(d) {
+  if (!d.closeCheck || typeof APP_STATE === 'undefined' || !APP_STATE.inventory) return null;
+  var inv = APP_STATE.inventory.filter(function (x) { return Number(x.CURRENT_BALANCE) > 0 && (!d.asset || String(x.SOURCE_ASSET || '').toUpperCase() === d.asset) && (!d.unit || String(x.BASE_UNIT || '').toUpperCase() === d.unit); });
+  if (d.mode === 'QTY') { var q = inv.reduce(function (a, x) { return a + Number(x.CURRENT_BALANCE); }, 0); return Math.round(Math.abs(q - (d.closeCheck.qtyByUnit[d.unit] || 0)) * 1000) / 1000; }
+  return Math.abs(inv.length - d.closeCheck.items);
+}
+
+/* ---------- Hộp chi tiết (C4: mới nhất trước) ---------- */
+function balEnsureModal_() {
+  if (document.getElementById('balDetailModal')) return;
+  document.body.insertAdjacentHTML('beforeend',
+    '<div class="modal fade" id="balDetailModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down"><div class="modal-content">' +
+    '<div class="modal-header"><h5 class="modal-title" id="balDetTitle">Chi tiết</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+    '<div class="modal-body"><div class="d-flex flex-wrap gap-2 mb-2"><input class="form-control form-control-sm" style="max-width:280px" placeholder="Tìm mã BL, mô tả, số phiếu" oninput="balDetRender_(this.value)" id="balDetSearch">' +
+    '<button class="btn btn-sm btn-outline-secondary" onclick="balToggleSort_()" id="balSortBtn"><i class="ti ti-sort-descending"></i> Mới nhất trước</button>' +
+    '<button class="btn btn-sm btn-outline-success ms-auto" onclick="balExport_()"><i class="ti ti-file-spreadsheet"></i> Xuất Excel</button></div>' +
+    '<div class="small text-muted mb-2" id="balDetInfo"></div><div id="balDetBody"></div></div></div></div></div>');
+}
+function balGroupLabel_(g) {
+  if (g.indexOf('PLACE:') === 0) { var p = (BAL.data.places || []).filter(function (x) { return 'PLACE:' + x.key === g; })[0]; return p ? p.label : g; }
+  var s = (BAL.data.steps || []).filter(function (x) { return x.key === g; })[0]; return s ? s.label : g;
+}
+function balOpenDetail_(group) {
+  if (!BAL.data) return;
+  balEnsureModal_();
+  BAL.detail = { group: group, rows: [] }; BAL.sortDesc = true;
+  document.getElementById('balDetTitle').textContent = balGroupLabel_(group) + ' · ' + balDmy_(BAL.data.period.from) + ' – ' + balDmy_(BAL.data.period.to);
+  document.getElementById('balDetSearch').value = '';
+  document.getElementById('balDetBody').innerHTML = '<div class="text-muted py-4 text-center">Đang tải…</div>';
+  document.getElementById('balDetInfo').textContent = '';
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('balDetailModal')).show();
+  apiCall('balance.detail', Object.assign({ group: group }, balQuery_())).then(function (r) {
+    BAL.detail.rows = r.rows || []; BAL.detail.truncated = r.truncated; BAL.detail.total = r.total; balDetRender_('');
+  }).catch(function (e) { document.getElementById('balDetBody').innerHTML = '<div class="text-danger">' + balEsc_((e && e.message) || 'Không tải được.') + '</div>'; });
+}
+function balToggleSort_() {
+  BAL.sortDesc = !BAL.sortDesc;
+  document.getElementById('balSortBtn').innerHTML = BAL.sortDesc ? '<i class="ti ti-sort-descending"></i> Mới nhất trước' : '<i class="ti ti-sort-ascending"></i> Cũ nhất trước';
+  balDetRender_(document.getElementById('balDetSearch').value);
+}
+function balDetRows_(q) {
+  q = String(q || '').toLowerCase().trim();
+  var rows = (BAL.detail.rows || []).filter(function (x) { return !q || [x.backloadId, x.description, x.ref, x.itemCode].join(' ').toLowerCase().indexOf(q) >= 0; });
+  return BAL.sortDesc ? rows : rows.slice().reverse(); // máy chủ đã xếp mới nhất trước
+}
+function balDetRender_(q) {
+  var rows = balDetRows_(q), g = BAL.detail.group, isPlace = g.indexOf('PLACE:') === 0, isMove = !isPlace && g !== 'OPEN' && g !== 'CLOSE';
+  document.getElementById('balDetInfo').textContent = rows.length + ' dòng' + (BAL.detail.truncated ? ' (đang hiện ' + BAL.detail.rows.length + '/' + BAL.detail.total + ' — dùng Xuất Excel để có đủ)' : '');
+  if (!rows.length) { document.getElementById('balDetBody').innerHTML = '<div class="text-muted py-4 text-center">Không có món nào.</div>'; return; }
+  var bl = function (x) { return '<a href="javascript:void(0)" onclick="balOpenItem_(\'' + balEsc_(x.backloadId) + '\')" class="fw-bold">' + balEsc_(x.backloadId) + '</a>'; };
+  var qty = function (x) { var v = g === 'ADJ' ? (x.qty > 0 ? '+' : '') + balFmt_(x.qty) : balFmt_(Math.abs(x.qty)); return v + ' ' + balEsc_(x.unit); };
+  var extraH = isMove ? '<th>Từ → Đến</th>' : (g === 'PLACE:VENDOR' ? '<th class="text-end">Ngày ở vendor</th>' : '<th>Kế hoạch</th>');
+  var extra = function (x) { return isMove ? '<td class="small">' + balEsc_([x.from, x.to].filter(Boolean).join(' → ')) + '</td>' : (g === 'PLACE:VENDOR' ? '<td class="text-end ' + (x.days > 60 ? 'text-danger fw-bold' : '') + '">' + (x.days == null ? '' : x.days) + '</td>' : '<td class="small">' + balEsc_(x.nextAction) + '</td>'); };
+  var table = '<div class="table-responsive bal-table"><table class="table table-sm table-hover align-middle mb-0"><thead class="table-light"><tr><th class="sortable" onclick="balToggleSort_()">Ngày ' + (BAL.sortDesc ? '↓' : '↑') + '</th><th>Số chứng từ</th><th>Mã BL</th><th>Mô tả</th><th class="text-end">Số lượng</th>' + extraH + '<th>Giàn</th></tr></thead><tbody>' +
+    rows.map(function (x) { return '<tr><td>' + balEsc_(balDmy_(x.date)) + '</td><td>' + balEsc_(x.ref) + '</td><td>' + bl(x) + '</td><td>' + balEsc_(x.description) + '</td><td class="text-end">' + qty(x) + '</td>' + extra(x) + '<td>' + balEsc_(x.asset) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  var cards = '<div class="bal-cards">' + rows.map(function (x) {
+    return '<div class="bal-c"><div class="d-flex justify-content-between"><span>' + bl(x) + '</span><span class="fw-bold">' + qty(x) + '</span></div>' +
+      '<div>' + balEsc_(x.description) + '</div><div class="small text-muted">' + balEsc_(balDmy_(x.date)) + (x.ref ? ' · ' + balEsc_(x.ref) : '') + (x.asset ? ' · ' + balEsc_(x.asset) : '') +
+      (isMove && (x.from || x.to) ? ' · ' + balEsc_([x.from, x.to].filter(Boolean).join(' → ')) : '') + (x.days != null ? ' · ' + x.days + ' ngày ở vendor' : '') + '</div></div>';
+  }).join('') + '</div>';
+  document.getElementById('balDetBody').innerHTML = table + cards;
+}
+function balOpenItem_(id) {
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('balDetailModal')).hide();
+  if (typeof openItemProfileModal === 'function') setTimeout(function () { openItemProfileModal(id); }, 250);
+}
+function balExport_() {
+  if (typeof XLSX === 'undefined' || !BAL.detail) return;
+  var rows = balDetRows_(document.getElementById('balDetSearch').value);
+  var aoa = [['Ngày', 'Số chứng từ', 'Mã BL', 'Mã hàng', 'Mô tả', 'Số lượng', 'Đơn vị', 'Từ', 'Đến', 'Kế hoạch', 'Ngày ở vendor', 'Giàn']]
+    .concat(rows.map(function (x) { return [balDmy_(x.date), x.ref || '', x.backloadId, x.itemCode || '', x.description || '', x.qty, x.unit || '', x.from || '', x.to || '', x.nextAction || '', x.days == null ? '' : x.days, x.asset || '']; }));
+  var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Chi tiet');
+  XLSX.writeFile(wb, 'Can_doi_' + BAL.detail.group.replace(':', '_') + '_' + BAL.data.period.from + '_' + BAL.data.period.to + '.xlsx');
+}
 </script>
 
 
