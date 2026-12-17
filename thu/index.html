@@ -514,6 +514,7 @@ function authApplyUser_() {
     el.innerHTML =
       (me.env !== 'PROD' ? '<span class="env-badge ' + authEsc_(me.env) + '">' + authEsc_(me.env) + '</span>' : '') +
       '<div class="who"><b>' + authEsc_(me.name) + '</b><small>' + authEsc_(me.roleName) + ' · ' + authEsc_(me.username) + '</small></div>' +
+      (typeof trkBellHtml_ === 'function' ? trkBellHtml_() : '') + // 6.9.0 B: Việc của tôi
       (typeof apEnabled_ === 'function' && apEnabled_() ? '<button class="icon-btn ship-btn" type="button" title="Duyệt & đề xuất" onclick="openApprovals_()"><i class="ti ti-checklist"></i><span class="ship-cnt ap-cnt d-none"></span></button>' : '') +
       (authHas('MTN_VIEW') ? '<button class="icon-btn ship-btn" id="authShipBtn" type="button" title="MTN Offshore: MTN đã gửi, phản hồi sai lệch, hàng trả ra giàn" onclick="openOffshorePortal_(false)"><i class="ti ti-ship"></i><span class="ship-cnt d-none"></span></button>' : '') +
       '<button class="icon-btn need-ADMIN_MANAGE" type="button" title="Quản trị: người dùng, nhật ký, hệ thống" onclick="openAdminPanel_()"><i class="ti ti-shield-lock"></i></button>' +
@@ -528,6 +529,7 @@ function authApplyUser_() {
   if (typeof refreshMtnPending_ === 'function') { refreshMtnPending_(); startMtnPendingTimer_(); }
   // 6.6.0: Duyệt & đề xuất — số đỏ, dải ở Tổng quan, nhãn nút Xuất kho; tự làm mới 5 phút
   if (typeof loadBalance_ === 'function') loadBalance_(); // 6.7.0: cân đối xuất nhập tồn (chỉ BALANCE_VIEW)
+  if (typeof loadTracking_ === 'function') { TRK.my = null; loadTracking_(false); refreshMyTasks_(false); startMyTasksTimer_(); } // 6.9.0 B: theo dõi MTN, Việc của tôi
   if (typeof refreshApprovals_ === 'function') { AP.box = null; AP.resubmit = null; refreshApprovals_(); startApprovalTimer_(); outboundApplyPerm_(); }
 }
 
@@ -959,6 +961,7 @@ function adminTempHtml_(username, tempPassword, note) {
   <!-- KPI (chung cho mọi góc nhìn) -->
   <div id="dashApproval"></div>
   <div id="dashBalance"></div>
+  <div id="dashTracking"></div>
   <div class="kpi-grid" id="dashKpis"></div>
 
   <!-- GÓC NHÌN A: ĐIỀU PHỐI -->
@@ -1246,7 +1249,7 @@ function adminTempHtml_(username, tempPassword, note) {
 <div class="modal fade" id="quickBinModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-info text-white"><h5 class="modal-title fw-bold"><i class="ti ti-replace"></i> Đổi vị trí Bin (Đảo kho)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-info mb-3">Đang chọn <b id="quickBinCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">BIN MỚI *</label><input type="text" id="quickBinNewName" class="form-control fw-bold border-info" style="text-transform: uppercase;"></div><div class="mb-3"><label class="form-label small-label">LÝ DO</label><textarea id="quickBinRemark" class="form-control" rows="2"></textarea></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-info text-white fw-bold shadow-sm" onclick="saveQuickChangeBin()"><i class="ti ti-device-floppy"></i> Lưu Vị Trí Mới</button></div></div></div></div>
 
 <!-- 4. MODAL: ĐẶT KẾ HOẠCH (NEXT ACTION) -->
-<div class="modal fade" id="nextActionModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold"><i class="ti ti-target"></i> Đặt Kế hoạch xử lý (Next Action)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-success mb-3">Đang chọn <b id="nextActionCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">CHỌN KẾ HOẠCH MỚI *</label><select id="naSelectAction" class="form-select fw-bold border-success"><option value="">-- Chọn Kế hoạch --</option><option value="Chờ quyết định">Chờ quyết định</option><option value="Sửa chữa">Sửa chữa</option><option value="Hiệu chuẩn">Hiệu chuẩn</option><option value="Trả giàn">Trả giàn</option><option value="Giữ kho dự phòng">Giữ kho dự phòng (cần LOG Lead duyệt, 6.9.0 Phần B)</option><option value="Thanh lý">Thanh lý</option></select></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-success text-white fw-bold shadow-sm" onclick="saveNextAction()"><i class="ti ti-device-floppy"></i> Cập nhật Action</button></div></div></div></div>
+<div class="modal fade" id="nextActionModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold"><i class="ti ti-target"></i> Đặt Kế hoạch xử lý (Next Action)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-success mb-3">Đang chọn <b id="nextActionCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">CHỌN KẾ HOẠCH MỚI *</label><select id="naSelectAction" class="form-select fw-bold border-success"><option value="">-- Chọn Kế hoạch --</option><option value="Chờ quyết định">Chờ quyết định</option><option value="Sửa chữa">Sửa chữa</option><option value="Hiệu chuẩn">Hiệu chuẩn</option><option value="Trả giàn">Trả giàn</option><option value="Giữ kho dự phòng">Giữ kho dự phòng (LOG Lead duyệt thì đóng hồ sơ)</option><option value="Thanh lý">Thanh lý</option></select></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-success text-white fw-bold shadow-sm" onclick="saveNextAction()"><i class="ti ti-device-floppy"></i> Cập nhật Action</button></div></div></div></div>
 
 <!-- 5. MODAL: DRILL-DOWN CHI TIẾT VENDOR -->
 <div class="modal fade" id="vendorDetailModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-xl modal-dialog-scrollable" style="max-width: 90vw;"><div class="modal-content border-0"><div class="modal-header bg-warning text-dark" style="border-bottom: 3px solid #d97706;"><div><h5 class="modal-title fw-bold mb-0"><i class="ti ti-building"></i> Chi tiết hàng hóa đang tại Vendor: <span id="vdModalVendorName" class="text-danger"></span></h5><div class="small mt-1">Tổng quan các Phiếu xuất (Delivery Tickets) chưa hoàn tất</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body bg-light" id="vdModalContent"></div><div class="modal-footer bg-white"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button></div></div></div></div>
@@ -3422,7 +3425,171 @@ function picNextId(ids) {
   return 'PIC-' + String(max + 1).padStart(3, '0');
 }
 
+/* ---------------- Phần B: theo dõi 8 bước và việc PIC ---------------- */
+
+if (typeof module !== 'undefined' && typeof workingDaysAfter === 'undefined') {
+  var TrkDates_ = require('./Dates.js'), TrkReg_ = require('./MtnRegister.js');
+  var dayIndex = TrkDates_.dayIndex, isoDay = TrkDates_.isoDay, workingDaysAfter = TrkReg_.workingDaysAfter, holidaySet = TrkReg_.holidaySet;
+}
+
+// Ngưỡng (C1, C2, D1). Đổi ngưỡng = sửa ở đây + một bản cập nhật nhỏ (mục 8 kế hoạch).
+var TRK_RULES = {
+  picWarn: 14, picCrit: 30,          // việc PIC: quá 14 ngày vàng, quá 30 ngày đỏ (ngày lịch)
+  vendorWarn: 45, vendorCrit: 60,    // hàng ở vendor (D1)
+  soonDays: 3,                       // "sắp tới hạn": còn ≤ 3 ngày tới mốc 14 ngày (Phần C dùng)
+  receiveCritWd: 1,                  // nhập kho > 1 ngày làm việc sau kiểm → đỏ
+  binCritWd: 2,                      // nhãn, BIN > 2 ngày làm việc sau nhập → đỏ
+  discCritWd: 3                      // sai lệch chưa đóng > 3 ngày làm việc sau nhập → đỏ
+};
+
+// Bước của từng món (đoạn 2)
+var TRK_ITEM_STEPS = {
+  DECIDE:  { step: 6, label: 'Chờ quyết định kế hoạch', short: 'Chờ quyết', owner: 'PIC' },
+  SEND:    { step: 7, label: 'Chưa gửi đi sửa / hiệu chuẩn', short: 'Chưa gửi sửa', owner: 'PIC' },
+  VENDOR:  { step: 7, label: 'Đang ở vendor', short: 'Ở vendor', owner: 'PIC' },
+  RETURN:  { step: 7, label: 'Chờ đưa ra giàn', short: 'Chờ trả giàn', owner: 'PIC' },
+  SCRAP:   { step: 7, label: 'Chờ thanh lý', short: 'Chờ thanh lý', owner: 'PIC' },
+  KEEP:    { step: 7, label: 'Giữ kho dự phòng chờ LOG Lead duyệt', short: 'Giữ kho chờ duyệt', owner: 'LOG_LEAD' },
+  DONE:    { step: 8, label: 'Đã đóng', short: 'Xong', owner: '' }
+};
+var TRK_TASK_KINDS = ['DECIDE', 'SEND', 'VENDOR', 'RETURN', 'SCRAP', 'KEEP'];
+
+var TRK_MTN_STEPS = ['Offshore gửi', 'Kiểm đếm', 'Nhập kho', 'Nhãn, BIN', 'Sai lệch', 'Quyết định kế hoạch', 'Thực hiện', 'Đóng'];
+
+function trkLevel(days, warn, crit) { return days === null || days === undefined ? 'ok' : (days > crit ? 'crit' : (days > warn ? 'warn' : 'ok')); }
+var TRK_LEVEL_RANK = { ok: 0, warn: 1, crit: 2 };
+function trkWorse(a, b) { return (TRK_LEVEL_RANK[b] || 0) > (TRK_LEVEL_RANK[a] || 0) ? b : a; }
+function trkDays(from, today) { var a = dayIndex(from), b = dayIndex(today); return a === null || b === null ? null : Math.max(0, b - a); }
+function trkLater(a, b) { var x = dayIndex(a), y = dayIndex(b); if (x === null) return b || ''; if (y === null) return a || ''; return y > x ? b : a; }
+
+/**
+ * Bước hiện tại của một món hàng.
+ * it: { id, nextAction, since, firstReceived, lastMove, vtb, vendor, vendorOut, vendorBack, keepAt }
+ *   vtb / vendor: tồn ở kho VTB / ở vendor; vendorOut: ngày gửi vendor gần nhất; vendorBack: ngày nhận về từ vendor gần nhất.
+ * Món cũ chưa có ngày đặt Kế hoạch (D3): tính từ ngày nhập kho (bước 6) hoặc giao dịch gần nhất.
+ * @return {{kind, step, start, days, level, soon, closed, closedHow}}
+ */
+function itemTrack(it, today) {
+  var vtb = Number(it.vtb) || 0, vendor = Number(it.vendor) || 0, code = naCode(it.nextAction);
+  var out = function (kind, start, warn, crit, extra) {
+    var days = start ? trkDays(start, today) : null;
+    var lvl = kind === 'DONE' ? 'ok' : trkLevel(days, warn, crit);
+    var soon = kind !== 'DONE' && kind !== 'VENDOR' && days !== null && lvl === 'ok' && days >= warn - TRK_RULES.soonDays;
+    return Object.assign({ kind: kind, step: TRK_ITEM_STEPS[kind].step, start: isoDay(start) || '', days: days, level: lvl, soon: soon, closed: kind === 'DONE', closedHow: '' }, extra || {});
+  };
+  if (vendor > 1e-9) return out('VENDOR', it.vendorOut || it.lastMove || it.since, TRK_RULES.vendorWarn, TRK_RULES.vendorCrit);
+  if (vtb <= 1e-9) return out('DONE', '', 0, 0, { closedHow: 'Đã ra khỏi kho' });
+  var base = it.lastMove || it.firstReceived;
+  switch (code) {
+    case 'CLOSED': return out('DONE', '', 0, 0, { closedHow: 'Đã đóng' });
+    case 'PENDING_DECISION': return out('DECIDE', it.since || it.firstReceived || it.lastMove, TRK_RULES.picWarn, TRK_RULES.picCrit);
+    case 'REPAIR': case 'CALIBRATION': return out('SEND', it.since || base, TRK_RULES.picWarn, TRK_RULES.picCrit);
+    case 'RETURN_RIG': return out('RETURN', trkLater(it.since || base, it.vendorBack), TRK_RULES.picWarn, TRK_RULES.picCrit);
+    case 'SCRAP': return out('SCRAP', it.since || base, TRK_RULES.picWarn, TRK_RULES.picCrit);
+    case 'KEEP_SPARE':
+      if (it.keepAt) return out('DONE', '', 0, 0, { closedHow: 'Giữ kho dự phòng (đã duyệt)' });
+      return out('KEEP', it.since || base, TRK_RULES.picWarn, TRK_RULES.picCrit);
+  }
+  return out('DECIDE', it.since || it.firstReceived, TRK_RULES.picWarn, TRK_RULES.picCrit);
+}
+
+/**
+ * 8 bước của một MTN.
+ * reg: một dòng buildMtnRegister (có blIds, countAt). tracks: { BACKLOAD_ID: itemTrack } của các món thuộc MTN.
+ * extra: { labelled: số món đã in nhãn }.
+ * @return {{steps:[{n,label,state,level,date,note}], current, level, done, holder, waitDays, counts}}
+ *   state: 'done' | 'active' | 'wait'
+ */
+function mtnTrack(reg, tracks, extra, today, holidays) {
+  extra = extra || {}; tracks = tracks || {};
+  var H = holidays && !Array.isArray(holidays) ? holidays : holidaySet(holidays || []);
+  var wd = function (from) { return from ? workingDaysAfter(from, today, H) : null; };
+  var steps = TRK_MTN_STEPS.map(function (l, i) { return { n: i + 1, label: l, state: 'wait', level: 'ok', date: '', note: '' }; });
+  var S = function (n) { return steps[n - 1]; };
+  var received = reg.status === 'RECEIVED', counted = received || reg.status === 'COUNTED';
+  var paper = !reg.mtnId; // MTN giấy (chỉ có trong sổ nhập kho): không có bản offshore, không có phiếu kiểm
+
+  // 1. Offshore gửi
+  S(1).state = 'done'; S(1).date = reg.shipDate || ''; S(1).note = paper ? 'MTN giấy (bờ ghi sổ)' : 'Material Man';
+  // 2. Kiểm đếm
+  if (counted) { S(2).state = 'done'; S(2).date = isoDay(reg.countAt) || ''; S(2).note = paper ? 'Không có phiếu kiểm (MTN giấy)' : (reg.countBy || ''); }
+  else { S(2).state = 'active'; S(2).level = reg.level || 'ok'; S(2).days = reg.waitWorkDays; S(2).note = (reg.status === 'COUNTING' ? 'Đang kiểm' : 'Chờ kiểm') + (reg.waitWorkDays !== null && reg.waitWorkDays !== undefined ? ' · ' + reg.waitWorkDays + ' ngày LV' : ''); }
+  // 3. Nhập kho
+  if (received) { S(3).state = 'done'; S(3).date = reg.receivedDate || ''; }
+  else if (counted) {
+    var w3 = wd(reg.countAt); S(3).state = 'active'; S(3).days = w3;
+    S(3).level = w3 !== null && w3 > TRK_RULES.receiveCritWd ? 'crit' : 'ok';
+    S(3).note = 'Đã kiểm, chờ nhập' + (w3 !== null ? ' · ' + w3 + ' ngày LV' : '');
+  }
+  var ids = reg.blIds || [], n = ids.length;
+  if (received) {
+    // 4. Nhãn, BIN (nhãn chỉ ghi chú, không chặn — MTN nhập trước 6.4.0 không có nhật ký in nhãn)
+    var binOk = n === 0 || reg.binDone >= n, wRec = wd(reg.receivedDate);
+    S(4).note = 'BIN ' + (reg.binDone || 0) + '/' + n + (extra.labelled !== undefined ? ' · nhãn đã in ' + Math.min(extra.labelled, n) + '/' + n : '');
+    if (binOk) S(4).state = 'done';
+    else { S(4).state = 'active'; S(4).days = wRec; S(4).level = wRec !== null && wRec > TRK_RULES.binCritWd ? 'crit' : 'ok'; }
+    // 5. Sai lệch
+    if (!reg.openDiscrepancies) { S(5).state = 'done'; S(5).note = 'Không có sai lệch mở'; }
+    else { S(5).state = 'active'; S(5).days = wRec; S(5).level = wRec !== null && wRec > TRK_RULES.discCritWd ? 'crit' : 'ok'; S(5).note = reg.openDiscrepancies + ' sai lệch chưa đóng'; }
+    // 6–8 theo từng món
+    var counts = { DECIDE: 0, SEND: 0, VENDOR: 0, RETURN: 0, SCRAP: 0, KEEP: 0, DONE: 0 }, lv6 = 'ok', lv7 = 'ok', max6 = null, max7 = null;
+    ids.forEach(function (id) {
+      var t = tracks[id]; if (!t) return;
+      counts[t.kind] = (counts[t.kind] || 0) + 1;
+      if (t.kind === 'DECIDE') { lv6 = trkWorse(lv6, t.level); if (t.days !== null && (max6 === null || t.days > max6)) max6 = t.days; }
+      else if (t.kind !== 'DONE') { lv7 = trkWorse(lv7, t.level); if (t.days !== null && (max7 === null || t.days > max7)) max7 = t.days; }
+    });
+    var known = ids.filter(function (id) { return tracks[id]; }).length, decided = known - counts.DECIDE, open7 = known - counts.DONE - counts.DECIDE;
+    S(6).note = decided + '/' + known + ' món đã quyết định';
+    if (counts.DECIDE) { S(6).state = 'active'; S(6).level = lv6; S(6).days = max6; } else S(6).state = 'done';
+    var parts = [];
+    if (counts.SEND) parts.push(counts.SEND + ' chưa gửi sửa');
+    if (counts.VENDOR) parts.push(counts.VENDOR + ' ở vendor');
+    if (counts.RETURN) parts.push(counts.RETURN + ' chờ trả giàn');
+    if (counts.SCRAP) parts.push(counts.SCRAP + ' chờ thanh lý');
+    if (counts.KEEP) parts.push(counts.KEEP + ' giữ kho chờ duyệt');
+    S(7).note = parts.join(' · ') || (counts.DECIDE ? '' : 'Không còn việc');
+    if (open7) { S(7).state = 'active'; S(7).level = lv7; S(7).days = max7; } else if (!counts.DECIDE) S(7).state = 'done';
+    S(8).note = counts.DONE + '/' + known + ' món đã đóng';
+    if (known && counts.DONE === known && S(4).state === 'done' && S(5).state === 'done') S(8).state = 'done';
+    else if (!counts.DECIDE && !open7 && known) S(8).state = 'active';
+  }
+  var first = steps.filter(function (s) { return s.state !== 'done'; })[0] || null;
+  var level = steps.reduce(function (a, s) { return s.state === 'active' ? trkWorse(a, s.level) : a; }, 'ok');
+  var holders = { 2: 'Thủ kho', 3: 'LOG', 4: 'Thủ kho', 5: 'Offshore, LOG Lead', 6: 'PIC', 7: 'PIC', 8: '' };
+  var actives = steps.filter(function (s) { return s.state === 'active'; }).map(function (s) { return s.n; });
+  var holder = actives.map(function (k) { return holders[k]; }).filter(function (h, i, a) { return h && a.indexOf(h) === i; }).join(', ');
+  return {
+    steps: steps, current: first ? first.n : 8, done: !first, level: level, holder: holder,
+    counts: received ? counts : null, doneSteps: steps.filter(function (s) { return s.state === 'done'; }).length
+  };
+}
+
+/**
+ * Bảng việc theo PIC. tasks: [{ picId, pic, kind, level, days }]; directory: danh bạ (để lấy tên).
+ * Món không có PIC hoặc PIC chưa khớp danh bạ → nhóm "(chưa có PIC)" (việc về LOG Lead).
+ * KEEP (giữ kho chờ duyệt) thuộc LOG Lead, không tính cho PIC.
+ * @return [{ picId, name, unmatched, total, crit, warn, kinds: {KIND: {n, level, maxDays}} }] đỏ nhiều trước
+ */
+function picTasks(tasks, directory) {
+  var names = {}; (directory || []).forEach(function (p) { names[p.PIC_ID] = p.FULL_NAME; });
+  var g = {};
+  (tasks || []).forEach(function (t) {
+    if (t.kind === 'DONE' || t.kind === 'KEEP') return;
+    var key = t.picId || '__NONE__';
+    var r = g[key] || (g[key] = { picId: t.picId || '', name: t.picId ? (names[t.picId] || t.pic || t.picId) : '(chưa có PIC)', unmatched: !t.picId, total: 0, crit: 0, warn: 0, kinds: {}, rawNames: {} });
+    if (!t.picId && t.pic) r.rawNames[t.pic] = (r.rawNames[t.pic] || 0) + 1;
+    var k = r.kinds[t.kind] || (r.kinds[t.kind] = { n: 0, level: 'ok', maxDays: 0 });
+    k.n++; k.level = trkWorse(k.level, t.level); if (t.days > k.maxDays) k.maxDays = t.days;
+    r.total++; if (t.level === 'crit') r.crit++; else if (t.level === 'warn') r.warn++;
+  });
+  return Object.keys(g).map(function (k) { return g[k]; })
+    .sort(function (a, b) { return (a.unmatched - b.unmatched) || (b.crit - a.crit) || (b.warn - a.warn) || (b.total - a.total) || a.name.localeCompare(b.name); });
+}
+
 if (typeof module !== 'undefined') module.exports = {
+  TRK_RULES: TRK_RULES, TRK_ITEM_STEPS: TRK_ITEM_STEPS, TRK_TASK_KINDS: TRK_TASK_KINDS, TRK_MTN_STEPS: TRK_MTN_STEPS,
+  trkLevel: trkLevel, trkWorse: trkWorse, itemTrack: itemTrack, mtnTrack: mtnTrack, picTasks: picTasks,
   NEXT_ACTION_STD: NEXT_ACTION_STD, NEXT_ACTION_CLOSED: NEXT_ACTION_CLOSED, trkFold: trkFold,
   naCode: naCode, naLabel: naLabel, naStdLabels: naStdLabels, naIsStd: naIsStd, naMigrationPlan: naMigrationPlan,
   picKey: picKey, picAliases: picAliases, picKeysOf: picKeysOf, picMatch: picMatch, picGroupNames: picGroupNames,
@@ -7936,6 +8103,425 @@ if (typeof ADMIN_RENDER !== 'undefined') ADMIN_RENDER.nextaction = function () {
     };
   }).catch(adminErr_);
 };
+</script>
+
+<!-- 6.9.0 Phần B (docs/decisions/690_Theo_doi_MTN_va_viec_PIC.md): thẻ "Theo dõi MTN và việc PIC" trên Tổng quan, khung chi tiết MTN,
+     danh sách món theo việc, chuông "Việc của tôi". Máy tính: hàng MTN có thanh 8 bước + bảng việc theo PIC; điện thoại: thẻ gập, 8 bước dọc, thẻ theo người. -->
+<style>
+  #dashTracking .trk-card { background: #fff; border: 1px solid var(--bd-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  #dashTracking .trk-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 12px; margin-bottom: 10px; }
+  #dashTracking .trk-title { font-weight: 700; color: var(--bd-navy); font-size: 16px; }
+  #dashTracking .trk-title small { font-weight: 600; color: var(--bd-muted); font-size: 12px; }
+  #dashTracking .trk-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  #dashTracking .trk-filters .form-select, #dashTracking .trk-filters .form-control { width: auto; min-width: 0; font-size: 13px; padding-top: 3px; padding-bottom: 3px; }
+  #dashTracking .trk-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  #dashTracking .trk-kpi { background: var(--bd-subtle); border-radius: 6px; padding: 10px 12px; cursor: pointer; border: 2px solid transparent; }
+  #dashTracking .trk-kpi.sel { border-color: var(--bd-steel); }
+  #dashTracking .trk-kpi .l { font-size: 12.5px; color: var(--bd-muted); } #dashTracking .trk-kpi .n { font-size: 22px; font-weight: 700; color: var(--bd-navy); }
+  #dashTracking .trk-kpi .s { font-size: 12px; color: var(--bd-muted); }
+  #dashTracking .trk-kpi.crit .n { color: var(--st-crit); } #dashTracking .trk-kpi.warn .n { color: var(--st-warn); }
+  .trk-row { display: grid; grid-template-columns: minmax(180px, 1.1fr) minmax(230px, 1.3fr) minmax(220px, 1.6fr); gap: 4px 16px; align-items: center; padding: 9px 4px; border-top: 1px solid var(--bd-border-2); cursor: pointer; }
+  .trk-row:hover { background: #F7F9FC; }
+  .trk-row .no { font-weight: 700; color: var(--bd-navy); } .trk-row .meta { font-size: 12px; color: var(--bd-muted); }
+  .trk-row .st { font-size: 13px; } .trk-row .st small { display: block; color: var(--bd-muted); font-size: 12px; }
+  .trk-steps { display: flex; align-items: center; }
+  .trk-steps .dot { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 2px solid #CBD5E1; color: #94A3B8; background: #fff; }
+  .trk-steps .ln { flex: 1 1 8px; height: 2px; background: #CBD5E1; min-width: 6px; }
+  .trk-steps .dot.done { background: var(--st-ok); border-color: var(--st-ok); color: #fff; }
+  .trk-steps .ln.done { background: var(--st-ok); }
+  .trk-steps .dot.active { border-color: var(--bd-steel); color: var(--bd-steel); }
+  .trk-steps .dot.active.warn { border-color: var(--st-warn-line); color: var(--st-warn); background: #FFF8E1; }
+  .trk-steps .dot.active.crit { border-color: var(--st-crit); color: #fff; background: var(--st-crit); }
+  .trk-vsteps { display: none; }
+  .trk-sec { font-weight: 700; color: var(--bd-navy); margin: 14px 0 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .trk-pic th, .trk-pic td { font-size: 13px; vertical-align: middle; white-space: nowrap; }
+  .trk-pic td.c { text-align: center; } .trk-pic th.c { text-align: center; }
+  .trk-n { display: inline-block; min-width: 28px; padding: 1px 7px; border-radius: 10px; font-weight: 700; cursor: pointer; background: var(--bd-subtle); color: var(--bd-navy); }
+  .trk-n.warn { background: #FFF1C2; color: #8A5A00; } .trk-n.crit { background: var(--st-crit); color: #fff; }
+  .trk-zero { color: var(--bd-faint); }
+  .trk-more { font-size: 12.5px; font-weight: 600; color: var(--bd-steel-2); cursor: pointer; display: inline-block; margin-top: 6px; }
+  .trk-empty { color: var(--bd-faint); font-size: 13px; padding: 10px 4px; border-top: 1px solid var(--bd-border-2); }
+  .trk-chip { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 10px; background: var(--bd-subtle); color: var(--bd-muted); white-space: nowrap; }
+  .trk-chip.warn { background: #FFF1C2; color: #8A5A00; } .trk-chip.crit { background: var(--st-crit); color: #fff; } .trk-chip.soon { background: #E8F1FB; color: #1D4477; }
+  .trk-tl { list-style: none; padding: 0; margin: 0; }
+  .trk-tl li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; padding: 6px 0; position: relative; }
+  .trk-tl li:not(:last-child):after { content: ''; position: absolute; left: 12px; top: 30px; bottom: -6px; width: 2px; background: #E2E8F0; }
+  .trk-tl .dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 2px solid #CBD5E1; color: #94A3B8; background: #fff; position: relative; z-index: 1; }
+  .trk-tl .dot.done { background: var(--st-ok); border-color: var(--st-ok); color: #fff; }
+  .trk-tl .dot.active { border-color: var(--bd-steel); color: var(--bd-steel); }
+  .trk-tl .dot.active.warn { border-color: var(--st-warn-line); background: #FFF8E1; color: var(--st-warn); }
+  .trk-tl .dot.active.crit { border-color: var(--st-crit); background: var(--st-crit); color: #fff; }
+  .trk-tl .t { font-weight: 600; } .trk-tl .s { font-size: 12.5px; color: var(--bd-muted); }
+  .trk-items td, .trk-items th { font-size: 13px; vertical-align: middle; }
+  .trk-task { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--bd-border-2); }
+  .trk-task .t { font-weight: 600; font-size: 13.5px; } .trk-task .s { font-size: 12px; color: var(--bd-muted); }
+  .trk-bell { position: relative; }
+  .trk-bell .ship-cnt.is-total { background: #1D4477; }
+  @media (max-width: 1199.98px) { .trk-row { grid-template-columns: 1fr 1.4fr; } .trk-row .st { grid-column: 1 / -1; } }
+  @media (max-width: 767.98px) {
+    #dashTracking .trk-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #dashTracking .trk-filters { width: 100%; } #dashTracking .trk-filters .form-select, #dashTracking .trk-filters .form-control { flex: 1 1 30%; }
+    /* Điện thoại: mỗi MTN là một thẻ gập; mở ra thấy 8 bước dọc */
+    .trk-row { display: block; border: 1px solid var(--bd-border); border-radius: 8px; margin-bottom: 8px; padding: 8px 10px; }
+    .trk-row .trk-steps { display: none; }
+    .trk-row .st { margin-top: 4px; }
+    .trk-row.open .trk-vsteps { display: block; margin-top: 8px; }
+    .trk-pic-wrap table { display: none; } .trk-pic-cards { display: block !important; }
+    .trk-items thead { display: none; }
+    .trk-items tr { display: block; border: 1px solid var(--bd-border); border-radius: 8px; margin-bottom: 8px; padding: 6px 8px; }
+    .trk-items td { display: block; border: 0; padding: 2px 0; white-space: normal; }
+    .trk-items td[data-l]:before { content: attr(data-l) ': '; color: var(--bd-muted); font-size: 12px; }
+  }
+  .trk-pic-cards { display: none; }
+  .trk-pc { border: 1px solid var(--bd-border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .trk-pc .h { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; color: var(--bd-navy); }
+  .trk-pc .k { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; border-top: 1px dashed var(--bd-border-2); cursor: pointer; }
+</style>
+<script>
+/* =====================================================================
+ * THEO DÕI MTN VÀ VIỆC PIC (6.9.0 Phần B)
+ * - Mọi người dùng kho (VIEW) xem được; nút Duyệt giữ kho: REQUEST_APPROVE; nút Gán PIC: PIC_MANAGE.
+ * - Dữ liệu: track.overview (máy chủ đệm 2 phút), track.myTasks (chuông, tự làm mới 5 phút).
+ * ===================================================================== */
+var TRK = { data: null, f: { asset: '', status: 'OPEN', q: '', kpi: '' }, show: 30, my: null, timer: null, list: null };
+var TRK_REFRESH_MS = 5 * 60 * 1000;
+
+function trkE_(v) { return typeof authEsc_ === 'function' ? authEsc_(v) : String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function trkDmy_(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + (m[1] !== String(new Date().getFullYear()) ? '/' + m[1] : '') : ''; }
+function trkEnabled_() { return !!(AUTH && AUTH.me && authHas('VIEW')); }
+function trkErr_(e) { if (typeof showToast === 'function') showToast((e && e.message) || 'Có lỗi xảy ra.', 'danger'); }
+function trkKind_(k) { var x = ((TRK.data && TRK.data.kinds) || []).filter(function (y) { return y.key === k; })[0]; return x ? x.label : k; }
+function trkDaysChip_(t, wd) {
+  if (t.days === null || t.days === undefined) return '';
+  var cls = t.level === 'crit' ? 'crit' : (t.level === 'warn' ? 'warn' : (t.soon ? 'soon' : ''));
+  return '<span class="trk-chip ' + cls + '">' + (t.level === 'crit' ? 'đỏ ' : (t.level === 'warn' ? 'vàng ' : '')) + t.days + (wd ? ' ngày LV' : ' ngày') + '</span>';
+}
+
+/* ---------------- Thẻ trên Tổng quan ---------------- */
+
+function trkShell_() {
+  var host = document.getElementById('dashTracking'); if (!host) return null;
+  if (!document.getElementById('trkCard')) {
+    host.innerHTML = '<div class="trk-card" id="trkCard">' +
+      '<div class="trk-head"><div><div class="trk-title">Theo dõi MTN và việc PIC <small>· bấm một MTN để xem từng bước</small></div>' +
+      '<div class="small text-muted">8 bước: Offshore gửi → Kiểm đếm → Nhập kho → Nhãn, BIN → Sai lệch → Quyết định kế hoạch → Thực hiện → Đóng. PIC có 14 ngày để hành động (quá 14 vàng, quá 30 đỏ).</div></div>' +
+      '<div class="trk-filters">' +
+        '<select class="form-select" id="trkAsset" onchange="TRK.f.asset=this.value;TRK.show=30;trkRender_()"><option value="">Mọi giàn</option></select>' +
+        '<select class="form-select" id="trkStatus" onchange="TRK.f.status=this.value;TRK.show=30;trkRender_()"><option value="OPEN">Chưa xong</option><option value="DONE">Đã xong (90 ngày)</option><option value="ALL">Tất cả</option></select>' +
+        '<input class="form-control" id="trkQ" type="search" placeholder="Tìm MTN / PIC" oninput="TRK.f.q=this.value;TRK.show=30;trkRender_()">' +
+        '<button class="btn btn-sm btn-outline-secondary" type="button" title="Làm mới" onclick="loadTracking_(true)"><i class="ti ti-refresh"></i></button>' +
+      '</div></div>' +
+      '<div class="trk-kpis" id="trkKpis"></div>' +
+      '<div id="trkMtns"><div class="trk-empty">Đang tải…</div></div>' +
+      '<div class="trk-sec"><i class="ti ti-users"></i> Việc theo PIC <span class="small text-muted fw-normal">· bấm số để xem từng món</span><span id="trkKeepLine" class="ms-auto"></span></div>' +
+      '<div id="trkPics"></div></div>';
+  }
+  return host;
+}
+
+function loadTracking_(refresh) {
+  var host = document.getElementById('dashTracking'); if (!host) return;
+  if (!trkEnabled_()) { host.innerHTML = ''; TRK.data = null; return; }
+  trkShell_();
+  return apiCall('track.overview', { refresh: !!refresh }).then(function (d) { TRK.data = d; trkRender_(); if (refresh) refreshMyTasks_(true); })
+    .catch(function (e) { var el = document.getElementById('trkMtns'); if (el) el.innerHTML = '<div class="trk-empty text-danger">' + trkE_((e && e.message) || 'Không tải được.') + '</div>'; });
+}
+
+function trkMtnFiltered_() {
+  var d = TRK.data, f = TRK.f, q = String(f.q || '').trim().toUpperCase();
+  var picName = {}; d.picNames.forEach(function (p) { picName[p.id] = p.name; });
+  return d.mtns.filter(function (m) {
+    if (f.asset && m.asset !== f.asset) return false;
+    if (f.status === 'OPEN' && m.done) return false;
+    if (f.status === 'DONE' && !m.done) return false;
+    if (f.kpi === 'untouched' && !m.untouched) return false;
+    if (f.kpi === 'progress' && (m.untouched || m.done)) return false;
+    if (f.kpi === 'red' && m.level !== 'crit') return false;
+    if (q) {
+      var hay = [m.mtnNo, m.vessel, m.asset].concat(Object.keys(m.pics || {}).map(function (k) { return picName[k] || ''; })).join(' ').toUpperCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+}
+
+function trkRender_() {
+  var d = TRK.data; if (!d || !document.getElementById('trkCard')) return;
+  var as = document.getElementById('trkAsset');
+  if (as && as.options.length <= 1) d.assets.forEach(function (a) { as.insertAdjacentHTML('beforeend', '<option>' + trkE_(a) + '</option>'); });
+  var k = d.kpis, f = TRK.f;
+  var tiles = [
+    { key: 'untouched', l: 'Gửi về, bờ chưa động tới', n: k.untouched, s: 'MTN chưa kiểm', c: k.untouched ? 'warn' : '' },
+    { key: 'progress', l: 'Đang xử lý dở', n: k.inProgress, s: 'MTN chưa xong', c: '' },
+    { key: 'pic', l: 'Món chờ PIC', n: k.picItems, s: k.noPic ? k.noPic + ' món chưa có PIC' : 'mọi món đã có PIC', c: '' },
+    { key: 'red', l: 'Việc đỏ', n: k.red, s: 'quá hạn', c: k.red ? 'crit' : '' }
+  ];
+  document.getElementById('trkKpis').innerHTML = tiles.map(function (t) {
+    return '<div class="trk-kpi ' + t.c + (f.kpi === t.key ? ' sel' : '') + '" onclick="trkKpi_(\'' + t.key + '\')"><div class="l">' + trkE_(t.l) + '</div><div class="n">' + t.n + '</div><div class="s">' + trkE_(t.s) + '</div></div>';
+  }).join('');
+
+  var list = trkMtnFiltered_();
+  var html = list.slice(0, TRK.show).map(trkRowHtml_).join('');
+  if (!list.length) html = '<div class="trk-empty"><i class="ti ti-circle-check"></i> Không có MTN nào' + (f.status === 'OPEN' ? ' đang dở' : '') + ' theo bộ lọc này.</div>';
+  if (list.length > TRK.show) html += '<span class="trk-more" onclick="TRK.show+=30;trkRender_()">Xem thêm ' + Math.min(30, list.length - TRK.show) + ' / còn ' + (list.length - TRK.show) + ' MTN</span>';
+  document.getElementById('trkMtns').innerHTML = html;
+  trkRenderPics_();
+}
+
+function trkKpi_(key) {
+  if (key === 'pic') { var el = document.getElementById('trkPics'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  TRK.f.kpi = TRK.f.kpi === key ? '' : key; TRK.show = 30;
+  if (TRK.f.kpi) { TRK.f.status = 'OPEN'; var s = document.getElementById('trkStatus'); if (s) s.value = 'OPEN'; }
+  trkRender_();
+}
+
+function trkStepsHtml_(m) {
+  return '<div class="trk-steps" title="' + trkE_(m.steps.map(function (s) { return s.n + '. ' + s.label + (s.state === 'done' ? ' ✓' : (s.state === 'active' ? ' (đang chờ)' : '')); }).join(' · ')) + '">' +
+    m.steps.map(function (s, i) {
+      return (i ? '<span class="ln' + (s.state === 'done' ? ' done' : '') + '"></span>' : '') +
+        '<span class="dot ' + s.state + (s.state === 'active' ? ' ' + s.level : '') + '">' + (s.state === 'done' ? '✓' : (s.state === 'active' ? (s.level === 'ok' ? '•' : '!') : s.n)) + '</span>';
+    }).join('') + '</div>';
+}
+
+function trkActiveText_(m) {
+  if (m.done) return '<b class="text-success">Đã xong</b><small>' + trkE_(m.counts ? m.counts.DONE + ' món đã đóng' : '') + '</small>';
+  var act = m.steps.filter(function (s) { return s.state === 'active'; });
+  if (!act.length) return '';
+  var first = act[0], more = act.slice(1);
+  return '<b>' + trkE_(first.label) + '</b> ' + trkDaysChip_(first, first.n <= 5) +
+    '<small>' + trkE_(first.note || '') + (more.length ? ' · còn: ' + trkE_(more.map(function (s) { return s.label + (s.note ? ' (' + s.note + ')' : ''); }).join('; ')) : '') + '</small>' +
+    (m.holder ? '<small>Người giữ việc: ' + trkE_(m.holder) + '</small>' : '');
+}
+
+function trkRowHtml_(m) {
+  var meta = [m.shipDate ? 'gửi ' + trkDmy_(m.shipDate) : (m.receivedDate ? 'nhập ' + trkDmy_(m.receivedDate) : ''), m.lines ? m.lines + ' dòng' : '', m.asset].filter(Boolean).join(' · ');
+  var v = '<ul class="trk-tl trk-vsteps">' + m.steps.map(trkTlItem_).join('') + '<li><span></span><span><button class="btn btn-sm btn-outline-primary" onclick="event.stopPropagation();trkOpenMtn_(\'' + trkE_(m.mtnNo) + '\')">Xem chi tiết</button></span></li></ul>';
+  return '<div class="trk-row" onclick="trkRowClick_(this, \'' + trkE_(m.mtnNo) + '\')">' +
+    '<div><div class="no">' + trkE_(m.mtnNo) + ' <span class="trk-chip">' + m.doneSteps + '/8</span></div><div class="meta">' + trkE_(meta) + '</div></div>' +
+    trkStepsHtml_(m) + '<div class="st">' + trkActiveText_(m) + '</div>' + v + '</div>';
+}
+
+/** Máy tính: mở khung chi tiết; điện thoại: gập / mở thẻ. */
+function trkRowClick_(el, mtnNo) {
+  if (window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches) { el.classList.toggle('open'); return; }
+  trkOpenMtn_(mtnNo);
+}
+
+function trkTlItem_(s) {
+  var icon = s.state === 'done' ? '✓' : (s.state === 'active' ? (s.level === 'ok' ? '•' : '!') : s.n);
+  var sub = [s.date ? trkDmy_(s.date) : '', s.note || ''].filter(Boolean).join(' · ');
+  if (s.state === 'wait' && !sub) sub = 'Chưa tới bước này';
+  return '<li><span class="dot ' + s.state + (s.state === 'active' ? ' ' + s.level : '') + '">' + icon + '</span><span><div class="t">' + s.n + '. ' + trkE_(s.label) + ' ' +
+    (s.state === 'active' ? trkDaysChip_(s, s.n <= 5) : '') + '</div><div class="s">' + trkE_(sub) + '</div></span></li>';
+}
+
+var TRK_PIC_COLS = ['DECIDE', 'SEND', 'VENDOR', 'RETURN', 'SCRAP'];
+function trkRenderPics_() {
+  var d = TRK.data, el = document.getElementById('trkPics'); if (!el) return;
+  var shorts = {}; d.kinds.forEach(function (k) { shorts[k.key] = k.short; });
+  var asset = TRK.f.asset, rows = d.pics;
+  if (asset) { // lọc theo giàn: tính lại từ danh sách món
+    var items = d.items.filter(function (i) { return i.asset === asset; });
+    rows = trkPicRowsFrom_(items);
+  }
+  var keep = d.items.filter(function (i) { return i.kind === 'KEEP' && (!asset || i.asset === asset); });
+  document.getElementById('trkKeepLine').innerHTML = keep.length ? '<span class="trk-more m-0" onclick="trkOpenItems_({kind:\'KEEP\'})"><i class="ti ti-archive"></i> ' + keep.length + ' món giữ kho dự phòng chờ LOG Lead duyệt</span>' : '';
+  if (!rows.length) { el.innerHTML = '<div class="trk-empty"><i class="ti ti-circle-check"></i> Không có món nào đang chờ PIC.</div>'; return; }
+  var cell = function (r, k) {
+    var x = r.kinds[k]; if (!x) return '<span class="trk-zero">0</span>';
+    return '<span class="trk-n ' + (x.level === 'ok' ? '' : x.level) + '" title="lâu nhất ' + x.maxDays + ' ngày" onclick="trkOpenItems_({pic:\'' + trkE_(r.picId || '__NONE__') + '\',kind:\'' + k + '\'})">' + x.n + '</span>';
+  };
+  var btn = function (r) {
+    if (r.unmatched && authHas('PIC_MANAGE')) return '<button class="btn btn-sm btn-outline-primary" onclick="trkOpenItems_({pic:\'__NONE__\'})"><i class="ti ti-user-check"></i> Gán PIC</button>';
+    return '<button class="btn btn-sm btn-outline-secondary" onclick="trkOpenItems_({pic:\'' + trkE_(r.picId || '__NONE__') + '\'})">Xem</button>';
+  };
+  var table = '<div class="trk-pic-wrap"><div class="table-responsive"><table class="table table-sm table-hover mb-0 trk-pic"><thead><tr><th>PIC</th>' +
+    TRK_PIC_COLS.map(function (k) { return '<th class="c">' + trkE_(shorts[k]) + '</th>'; }).join('') + '<th class="c">Tổng</th><th></th></tr></thead><tbody>' +
+    rows.map(function (r) {
+      var nm = r.unmatched ? '<i>' + trkE_(r.name) + '</i>' + (Object.keys(r.rawNames || {}).length ? '<div class="small text-muted">tên chưa khớp danh bạ: ' + trkE_(Object.keys(r.rawNames).slice(0, 3).join(', ')) + (Object.keys(r.rawNames).length > 3 ? '…' : '') + '</div>' : '') : trkE_(r.name);
+      return '<tr><td>' + nm + '</td>' + TRK_PIC_COLS.map(function (k) { return '<td class="c">' + cell(r, k) + '</td>'; }).join('') +
+        '<td class="c"><b>' + r.total + '</b>' + (r.crit ? ' <span class="trk-chip crit">' + r.crit + ' đỏ</span>' : '') + '</td><td class="text-end">' + btn(r) + '</td></tr>';
+    }).join('') + '</tbody></table></div></div>';
+  var cards = '<div class="trk-pic-cards">' + rows.map(function (r) {
+    return '<div class="trk-pc"><div class="h"><span>' + trkE_(r.name) + '</span><span>' + r.total + ' món' + (r.crit ? ' · <span class="trk-chip crit">' + r.crit + ' đỏ</span>' : '') + '</span></div>' +
+      TRK_PIC_COLS.filter(function (k) { return r.kinds[k]; }).map(function (k) {
+        return '<div class="k" onclick="trkOpenItems_({pic:\'' + trkE_(r.picId || '__NONE__') + '\',kind:\'' + k + '\'})"><span>' + trkE_(shorts[k]) + '</span>' + cell(r, k) + '</div>';
+      }).join('') + (r.unmatched && authHas('PIC_MANAGE') ? '<div class="mt-1">' + btn(r) + '</div>' : '') + '</div>';
+  }).join('') + '</div>';
+  el.innerHTML = table + cards;
+}
+
+/** Bảng PIC tính trên máy (khi lọc theo giàn) — cùng quy tắc picTasks (core/Tracking.js). */
+function trkPicRowsFrom_(items) {
+  return picTasks(items, TRK.data.picNames.map(function (p) { return { PIC_ID: p.id, FULL_NAME: p.name }; }));
+}
+
+/* ---------------- Khung chi tiết MTN ---------------- */
+
+function trkModal_(id, title, size) {
+  if (!document.getElementById(id)) {
+    document.body.insertAdjacentHTML('beforeend', '<div class="modal fade" id="' + id + '" tabindex="-1"><div class="modal-dialog ' + (size || 'modal-lg') + ' modal-dialog-scrollable modal-fullscreen-md-down"><div class="modal-content">' +
+      '<div class="modal-header"><h5 class="modal-title"></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+      '<div class="modal-body"></div><div class="modal-footer d-none"></div></div></div></div>');
+  }
+  var el = document.getElementById(id);
+  el.querySelector('.modal-title').innerHTML = title;
+  return el;
+}
+
+function trkOpenMtn_(mtnNo) {
+  var d = TRK.data; if (!d) return;
+  var m = d.mtns.filter(function (x) { return x.mtnNo === mtnNo; })[0]; if (!m) return;
+  var el = trkModal_('trkMtnModal', '<i class="ti ti-route"></i> ' + trkE_(m.mtnNo) + ' <span class="trk-chip">' + m.doneSteps + '/8 bước</span>');
+  var items = d.items.filter(function (i) { return i.mtn === m.mtnNo; });
+  var meta = [m.asset, m.vessel, m.shipDate ? 'gửi ' + trkDmy_(m.shipDate) : '', m.receivedDate ? 'nhập kho ' + trkDmy_(m.receivedDate) : '', m.lines ? m.lines + ' dòng' : ''].filter(Boolean).join(' · ');
+  var byKind = {}; items.forEach(function (i) { (byKind[i.kind] = byKind[i.kind] || []).push(i); });
+  var groups = d.kinds.filter(function (k) { return byKind[k.key]; }).map(function (k) {
+    return '<div class="trk-sec">' + trkE_(k.label) + ' <span class="trk-chip">' + byKind[k.key].length + '</span></div>' + trkItemsTable_(byKind[k.key], false);
+  }).join('');
+  el.querySelector('.modal-body').innerHTML = '<div class="small text-muted mb-2">' + trkE_(meta) + (m.holder ? ' · Người giữ việc: <b>' + trkE_(m.holder) + '</b>' : '') + '</div>' +
+    '<ul class="trk-tl mb-2">' + m.steps.map(trkTlItem_).join('') + '</ul>' +
+    (m.counts ? '<div class="small text-muted">Món của MTN: ' + trkE_(d.kinds.filter(function (k) { return m.counts[k.key]; }).map(function (k) { return m.counts[k.key] + ' ' + k.short.toLowerCase(); }).concat(m.counts.DONE ? [m.counts.DONE + ' đã đóng'] : []).join(' · ') || '—') + '</div>' : '') +
+    (groups || (m.status === 'RECEIVED' ? '<div class="trk-empty">Không còn món nào cần xử lý.</div>' : ''));
+  var foot = el.querySelector('.modal-footer');
+  foot.classList.toggle('d-none', !m.mtnId);
+  foot.innerHTML = m.mtnId ? '<button class="btn btn-outline-primary btn-sm" onclick="trkGoMtn_(\'' + trkE_(m.mtnId) + '\')"><i class="ti ti-file-text"></i> Mở MTN' + (authHas('INBOUND') && m.status !== 'RECEIVED' ? ' (nhập kho)' : '') + '</button>' : '';
+  bootstrap.Modal.getOrCreateInstance(el).show();
+}
+
+function trkGoMtn_(mtnId) {
+  ['trkMtnModal', 'trkMyModal'].forEach(function (id) { var el = document.getElementById(id); if (el) bootstrap.Modal.getOrCreateInstance(el).hide(); });
+  if (typeof dashOpenMtn_ === 'function') dashOpenMtn_(mtnId);
+}
+
+function trkOpenItem_(id) {
+  ['trkMtnModal', 'trkItemsModal', 'trkMyModal'].forEach(function (x) { var el = document.getElementById(x); if (el) bootstrap.Modal.getOrCreateInstance(el).hide(); });
+  if (typeof openItemProfileModal === 'function') openItemProfileModal(id);
+}
+
+function trkItemsTable_(items, pick) {
+  return '<div class="table-responsive"><table class="table table-sm table-hover mb-2 trk-items"><thead><tr>' + (pick ? '<th><input type="checkbox" class="form-check-input" onchange="document.querySelectorAll(\'#trkItemsModal .trk-pick\').forEach(function(x){x.checked=this.checked}.bind(this))"></th>' : '') +
+    '<th>Mã BL</th><th>Món hàng</th><th>MTN</th><th>PIC</th><th>Kế hoạch</th><th>Số ngày</th><th></th></tr></thead><tbody>' +
+    items.map(function (i) {
+      return '<tr>' + (pick ? '<td><input type="checkbox" class="form-check-input trk-pick" value="' + trkE_(i.id) + '"></td>' : '') +
+        '<td data-l="Mã BL"><b>' + trkE_(i.id) + '</b></td><td data-l="Món hàng">' + trkE_([i.code, i.desc].filter(Boolean).join(' — ')) + '</td>' +
+        '<td data-l="MTN">' + trkE_(i.mtn || '') + '</td><td data-l="PIC">' + (i.picId ? trkE_(i.pic) : '<i class="text-muted">' + trkE_(i.pic || 'chưa có') + '</i>') + '</td>' +
+        '<td data-l="Kế hoạch">' + trkE_(i.nextAction || 'Chờ quyết định') + '</td><td data-l="Số ngày">' + trkDaysChip_(i) + '</td>' +
+        '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" onclick="trkOpenItem_(\'' + trkE_(i.id) + '\')">Mở</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+/** Danh sách món theo bộ lọc { pic: PIC_ID | '__NONE__', kind }. Có nút Gán PIC / Duyệt giữ kho khi có quyền. */
+function trkOpenItems_(f) {
+  var d = TRK.data; if (!d) return;
+  TRK.list = f;
+  var items = d.items.filter(function (i) {
+    if (TRK.f.asset && i.asset !== TRK.f.asset) return false;
+    if (f.kind && i.kind !== f.kind) return false;
+    if (!f.kind && i.kind === 'KEEP') return false;
+    if (f.pic === '__NONE__' && i.picId) return false;
+    if (f.pic && f.pic !== '__NONE__' && i.picId !== f.pic) return false;
+    return true;
+  }).sort(function (a, b) { return (b.days || 0) - (a.days || 0); });
+  var who = f.pic === '__NONE__' ? '(chưa có PIC)' : (f.pic ? (d.picNames.filter(function (p) { return p.id === f.pic; })[0] || {}).name : '');
+  var title = '<i class="ti ti-list-details"></i> ' + trkE_([f.kind ? trkKind_(f.kind) : 'Việc đang chờ', who].filter(Boolean).join(' · ')) + ' <span class="trk-chip">' + items.length + ' món</span>';
+  var canAssign = f.pic === '__NONE__' && authHas('PIC_MANAGE'), canKeep = f.kind === 'KEEP' && authHas('REQUEST_APPROVE');
+  var el = trkModal_('trkItemsModal', title, 'modal-xl');
+  el.querySelector('.modal-body').innerHTML = items.length ? trkItemsTable_(items, canAssign || canKeep) : '<div class="trk-empty">Không có món nào.</div>';
+  var foot = el.querySelector('.modal-footer'), html = '';
+  if (canAssign && items.length) html = '<select class="form-select form-select-sm" id="trkAssignPic" style="max-width:260px"><option value="">— Chọn PIC trong danh bạ —</option>' +
+    d.picNames.map(function (p) { return '<option value="' + trkE_(p.id) + '">' + trkE_(p.name) + '</option>'; }).join('') + '</select>' +
+    '<button class="btn btn-primary btn-sm" onclick="trkAssign_()"><i class="ti ti-user-check"></i> Gán PIC cho món đã chọn</button>';
+  if (canKeep && items.length) html = '<span class="small text-muted me-auto">Đã duyệt thì món đóng hồ sơ, thôi bị nhắc. Thu hồi được ở hồ sơ món (đổi Kế hoạch) hoặc khi cần.</span>' +
+    '<button class="btn btn-success btn-sm" onclick="trkKeep_()"><i class="ti ti-check"></i> Duyệt giữ kho dự phòng</button>';
+  foot.innerHTML = html; foot.classList.toggle('d-none', !html);
+  bootstrap.Modal.getOrCreateInstance(el).show();
+}
+
+function trkPicked_() { return Array.prototype.map.call(document.querySelectorAll('#trkItemsModal .trk-pick:checked'), function (x) { return x.value; }); }
+
+function trkAssign_() {
+  var ids = trkPicked_(), pic = document.getElementById('trkAssignPic').value;
+  if (!ids.length) return trkErr_({ message: 'Chọn ít nhất một món.' });
+  if (!pic) return trkErr_({ message: 'Chọn PIC.' });
+  showLoading(true);
+  apiCall('pic.assign', { ids: ids, picId: pic }).then(function (r) {
+    showLoading(false); showToast(r.message, 'success');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('trkItemsModal')).hide();
+    loadTracking_(true);
+  }).catch(function (e) { showLoading(false); trkErr_(e); });
+}
+
+function trkKeep_() {
+  var ids = trkPicked_();
+  if (!ids.length) return trkErr_({ message: 'Chọn ít nhất một món.' });
+  showLoading(true);
+  apiCall('keepSpare.approve', { ids: ids }).then(function (r) {
+    showLoading(false); showToast(r.message, 'success');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('trkItemsModal')).hide();
+    loadTracking_(true);
+  }).catch(function (e) { showLoading(false); trkErr_(e); });
+}
+
+/* ---------------- Việc của tôi (chuông) ---------------- */
+
+function trkBellHtml_() {
+  return trkEnabled_() ? '<button class="icon-btn ship-btn trk-bell" id="trkBell" type="button" title="Việc của tôi" onclick="openMyTasks_()"><i class="ti ti-bell"></i><span class="ship-cnt d-none"></span></button>' : '';
+}
+
+function refreshMyTasks_(refresh) {
+  if (!trkEnabled_()) return Promise.resolve(null);
+  return apiCall('track.myTasks', { refresh: !!refresh }).then(function (r) { TRK.my = r; trkBadge_(); if (document.getElementById('trkMyModal') && document.getElementById('trkMyModal').classList.contains('show')) trkRenderMy_(); return r; })
+    .catch(function () { return null; });
+}
+
+function startMyTasksTimer_() {
+  if (TRK.timer) clearInterval(TRK.timer);
+  TRK.timer = null;
+  if (!trkEnabled_()) return;
+  TRK.timer = setInterval(function () {
+    if (!trkEnabled_()) { clearInterval(TRK.timer); TRK.timer = null; return; }
+    if (!document.hidden) refreshMyTasks_(false);
+  }, TRK_REFRESH_MS);
+}
+
+function trkBadge_() {
+  var btn = document.getElementById('trkBell'); if (!btn || !TRK.my) return;
+  var b = btn.querySelector('.ship-cnt'), r = TRK.my.red, n = TRK.my.total;
+  var show = r || n;
+  b.textContent = show > 99 ? '99+' : String(show);
+  b.classList.toggle('d-none', !show); b.classList.toggle('is-total', !r);
+  btn.title = 'Việc của tôi: ' + n + ' việc' + (r ? ', ' + r + ' việc đỏ' : '');
+}
+
+function openMyTasks_() {
+  var el = trkModal_('trkMyModal', '<i class="ti ti-bell"></i> Việc của tôi');
+  el.querySelector('.modal-body').innerHTML = '<div class="text-muted">Đang tải…</div>';
+  bootstrap.Modal.getOrCreateInstance(el).show();
+  if (TRK.my) trkRenderMy_();
+  refreshMyTasks_(false).then(function () { trkRenderMy_(); });
+  if (!TRK.data) apiCall('track.overview', {}).then(function (d) { TRK.data = d; }).catch(function () {});
+}
+
+function trkRenderMy_() {
+  var el = document.getElementById('trkMyModal'), r = TRK.my; if (!el || !r) return;
+  var head = '<div class="small text-muted mb-2">' + (r.linkedPic ? 'Gồm việc của các món bạn là PIC' : 'Tài khoản của bạn chưa gắn với PIC nào trong danh bạ (LOG Lead gắn ở Danh bạ PIC)') +
+    ' và việc theo vai trò. Đỏ trước. ' + r.total + ' việc' + (r.red ? ', <b class="text-danger">' + r.red + ' đỏ</b>' : '') + '.</div>';
+  if (!r.tasks.length) { el.querySelector('.modal-body').innerHTML = head + '<div class="trk-empty"><i class="ti ti-circle-check"></i> Không có việc nào. Tốt lắm!</div>'; return; }
+  var why = { PIC: 'Bạn là PIC', NOPIC: 'Chưa có PIC', LEAD: 'Chờ bạn duyệt', RED: 'Việc đỏ của PIC khác', MTN_COUNT: 'Thủ kho', INBOUND: 'Nhập kho', DISPOSITION: 'Sai lệch' };
+  el.querySelector('.modal-body').innerHTML = head + r.tasks.map(function (t) {
+    var open = t.type === 'ITEM' ? 'trkOpenItem_(\'' + trkE_(t.id) + '\')' : 'trkMyOpenMtn_(\'' + trkE_(t.mtn) + '\')';
+    return '<div class="trk-task"><span>' + (trkDaysChip_(t, t.workDays) || '<span class="trk-chip">mới</span>') + '</span>' +
+      '<div><div class="t">' + trkE_(t.title) + '</div><div class="s">' + trkE_([why[t.why] || '', t.sub].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<button class="btn btn-sm btn-outline-primary" onclick="' + open + '">Mở</button></div>';
+  }).join('') + (r.truncated ? '<div class="small text-muted mt-2">Chỉ hiện ' + r.tasks.length + ' việc đầu.</div>' : '');
+}
+
+function trkMyOpenMtn_(mtnNo) {
+  var go = function () { bootstrap.Modal.getOrCreateInstance(document.getElementById('trkMyModal')).hide(); trkOpenMtn_(mtnNo); };
+  if (TRK.data) return go();
+  apiCall('track.overview', {}).then(function (d) { TRK.data = d; go(); }).catch(trkErr_);
+}
 </script>
 
 
