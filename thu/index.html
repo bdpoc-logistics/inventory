@@ -3616,8 +3616,10 @@ function remindIsNew(it, lastRun, today) {
 /**
  * Lập danh sách thư cho một lần nhắc.
  * items: danh sách món của track.overview; dir: danh bạ [{PIC_ID, FULL_NAME, EMAIL, ACTIVE}];
+ * Chỉ gửi cho PIC NGOÀI hệ thống (không gắn tài khoản đang hoạt động, HAS_ACCOUNT). PIC có tài khoản xem việc ở chuông "Việc của tôi"
+ * (chủ dự án chốt 17/12/2026: người có tài khoản chỉ nhắc một chỗ trên hệ thống).
  * o: { today, lastRun ('' = lần đầu → gửi dạng tồn đọng, D3), weekly (thứ Hai: nhắc lại toàn bộ tồn đọng), onlyPic, force }
- * @return { mode, pics:[{picId, name, email, tasks, fresh, red, cc}], skipped:[{picId, name, reason}], lead:{tasks, fresh} }
+ * @return { mode, pics:[{picId, name, email, tasks, fresh, red, cc}], skipped:[{picId, name, reason}] }
  */
 function remindPlan(items, dir, o) {
   o = o || {};
@@ -3628,6 +3630,9 @@ function remindPlan(items, dir, o) {
   (dir || []).forEach(function (p) {
     if (p.ACTIVE === false || String(p.ACTIVE).toUpperCase() === 'FALSE') return;
     if (o.onlyPic && p.PIC_ID !== o.onlyPic) return;
+    if (p.HAS_ACCOUNT) { if (o.onlyPic) skipped.push({ picId: p.PIC_ID, name: p.FULL_NAME, reason: 'Có tài khoản: nhắc qua chuông "Việc của tôi"' }); return; }
+    if (p.HAS_ACCOUNT) { if (o.onlyPic) skipped.push({ picId: p.PIC_ID, name: p.FULL_NAME, reason: 'Có tài khoản: nhắc qua chuông "Việc của tôi"' }); return; }
+    if (p.HAS_ACCOUNT) { if (o.onlyPic) skipped.push({ picId: p.PIC_ID, name: p.FULL_NAME, reason: 'Có tài khoản: nhắc qua chuông "Việc của tôi"' }); return; }
     var all = o.force ? (items || []).filter(function (it) { return it.picId === p.PIC_ID && it.kind !== 'DONE' && it.kind !== 'KEEP'; }) : (byPic[p.PIC_ID] || []);
     if (!all.length) { if (o.onlyPic) skipped.push({ picId: p.PIC_ID, name: p.FULL_NAME, reason: 'Không có việc nào' }); return; }
     var fresh = all.filter(function (it) { return remindIsNew(it, o.lastRun, o.today); });
@@ -3638,53 +3643,45 @@ function remindPlan(items, dir, o) {
     var red = all.filter(function (it) { return it.level === 'crit'; }).length;
     pics.push({ picId: p.PIC_ID, name: p.FULL_NAME, email: email, tasks: all, fresh: fresh.map(function (x) { return x.id; }), red: red, cc: red > 0 });
   });
-  // LOG Lead: một thư tổng hợp mọi việc đỏ (kể cả món chưa có PIC, giữ kho chờ duyệt quá hạn)
-  var redAll = (items || []).filter(function (it) { return it.kind !== 'DONE' && it.level === 'crit'; }).sort(rank);
-  var redFresh = redAll.filter(function (it) { return remindIsNew(it, o.lastRun, o.today); });
-  var lead = { tasks: redAll, fresh: redFresh.map(function (x) { return x.id; }), send: !o.onlyPic && redAll.length > 0 && (mode !== 'DAILY' || redFresh.length > 0) };
-  return { mode: mode, pics: pics, skipped: skipped, lead: lead };
+  return { mode: mode, pics: pics, skipped: skipped };
 }
 
 function trkHtml_(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
 /** Bảng HTML các món (dùng trong thư). */
-function remindTable(tasks, fresh, withPic) {
+function remindTable(tasks, fresh) {
   var color = { crit: '#C62828', warn: '#B7791F', ok: '#1D4477' };
   var isNew = {}; (fresh || []).forEach(function (id) { isNew[id] = 1; });
   var th = 'style="text-align:left;padding:4px 8px;border-bottom:2px solid #CBD5E1;font-size:12px;color:#475569"';
   var td = 'style="padding:4px 8px;border-bottom:1px solid #E2E8F0;font-size:13px;vertical-align:top"';
-  return '<table style="border-collapse:collapse;width:100%;max-width:820px"><tr><th ' + th + '>Mức</th><th ' + th + '>Việc</th><th ' + th + '>Món hàng</th><th ' + th + '>MTN</th>' + (withPic ? '<th ' + th + '>PIC</th>' : '') + '</tr>' +
+  return '<table style="border-collapse:collapse;width:100%;max-width:820px"><tr><th ' + th + '>Mức</th><th ' + th + '>Việc</th><th ' + th + '>Món hàng</th><th ' + th + '>MTN</th></tr>' +
     tasks.map(function (t) {
       var lvl = t.level === 'crit' ? 'Đỏ' : (t.level === 'warn' ? 'Vàng' : 'Sắp tới hạn');
       return '<tr><td ' + td + '><b style="color:' + color[t.level] + '">' + lvl + '</b><br>' + (t.days === null || t.days === undefined ? '' : t.days + ' ngày') + (isNew[t.id] ? '<br><span style="color:#1D4477;font-size:11px">mới</span>' : '') + '</td>' +
         '<td ' + td + '>' + trkHtml_((TRK_ITEM_STEPS[t.kind] || {}).label || t.kind) + '<br><span style="color:#64748B;font-size:12px">Kế hoạch: ' + trkHtml_(t.nextAction || 'Chờ quyết định') + '</span></td>' +
         '<td ' + td + '><b>' + trkHtml_(t.id) + '</b> ' + trkHtml_(t.code || '') + '<br>' + trkHtml_(t.desc || '') + '</td>' +
-        '<td ' + td + '>' + trkHtml_(t.mtn || '') + '</td>' + (withPic ? '<td ' + td + '>' + trkHtml_(t.picName || t.pic || '(chưa có PIC)') + '</td>' : '') + '</tr>';
+        '<td ' + td + '>' + trkHtml_(t.mtn || '') + '</td></tr>';
     }).join('') + '</table>';
 }
 
 /**
- * Nội dung thư. kind: 'PIC' | 'LEAD' | 'NOW'. msg: một phần tử pics của remindPlan (hoặc lead). ctx: { today, appUrl, mode, by }.
+ * Nội dung thư gửi PIC ngoài hệ thống. kind: 'PIC' (theo lịch) | 'NOW' (Nhắc ngay). msg: một phần tử pics của remindPlan.
+ * ctx: { today, mode, by, replyLead (true khi trả lời thư sẽ tới LOG Lead) }.
  * @return {{subject, html}}
  */
 function remindMail(kind, msg, ctx) {
   ctx = ctx || {};
   var n = msg.tasks.length, red = msg.tasks.filter(function (t) { return t.level === 'crit'; }).length;
   var dmy = String(ctx.today || '').split('-').reverse().join('/');
-  var subject, intro;
-  if (kind === 'LEAD') {
-    subject = 'Backload WMS — ' + n + ' việc quá hạn đỏ (' + dmy + ')';
-    intro = 'Tổng hợp mọi việc <b>quá hạn đỏ</b> của các PIC (quá 30 ngày; hàng ở vendor quá 60 ngày), xếp lâu nhất trước.';
-  } else {
-    subject = 'Backload WMS — Việc của bạn: ' + n + ' việc' + (red ? ', ' + red + ' đỏ' : '') + ' (' + dmy + ')';
-    intro = 'Chào ' + trkHtml_(msg.name) + ',<br>' + (kind === 'NOW' ? trkHtml_(ctx.by || 'LOG Lead') + ' nhắc bạn các việc dưới đây.' : 'Đây là các món hàng bạn là PIC đang cần hành động.') +
-      ' PIC có 14 ngày để quyết định / xử lý; quá 14 ngày là vàng, quá 30 ngày là đỏ' + (red ? ' và LOG Lead được báo' : '') + '.';
-  }
-  if (ctx.mode === 'BACKLOG' && kind !== 'NOW') intro += '<br><b>Đây là danh sách tồn đọng lần đầu.</b> Từ ngày mai, thư chỉ gửi khi có việc mới chuyển màu; thứ Hai nhắc lại toàn bộ.';
-  var link = ctx.appUrl ? '<p><a href="' + trkHtml_(ctx.appUrl) + '" style="display:inline-block;background:#1D4477;color:#fff;padding:8px 14px;border-radius:6px;text-decoration:none">Mở Backload WMS → chuông "Việc của tôi"</a></p>' : '';
+  var subject = 'Kho Backload VTB — Hàng chờ anh/chị xử lý: ' + n + ' món' + (red ? ', ' + red + ' quá hạn' : '') + ' (' + dmy + ')';
+  var intro = 'Chào ' + trkHtml_(msg.name) + ',<br>' + (kind === 'NOW' ? trkHtml_(ctx.by || 'LOG Lead') + ' nhờ anh/chị xem các món hàng dưới đây.' : 'Kho Backload VTB đang giữ các món hàng anh/chị là PIC, cần anh/chị cho hướng xử lý.') +
+    ' PIC có 14 ngày để quyết định (sửa chữa, kiểm định, trả giàn, hủy, giữ kho); quá 14 ngày là vàng, quá 30 ngày là đỏ' + (red ? ' và LOG Lead được CC' : '') + '.';
+  if (ctx.mode === 'BACKLOG' && kind !== 'NOW') intro += '<br><b>Đây là danh sách tồn đọng lần đầu.</b> Từ ngày mai, thư chỉ gửi khi có món mới chuyển màu; thứ Hai nhắc lại toàn bộ.';
+  var how = ctx.replyLead ? '<p><b>Trả lời thư này</b> để báo LOG Lead hướng xử lý, hoặc báo nếu anh/chị không phải PIC của món nào.</p>'
+    : '<p>Vui lòng báo LOG Lead kho Backload hướng xử lý, hoặc báo nếu anh/chị không phải PIC của món nào.</p>';
   var html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#0F172A">' +
-    '<p>' + intro + '</p>' + remindTable(msg.tasks, msg.fresh, kind === 'LEAD') + link +
-    '<p style="color:#64748B;font-size:12px">Thư tự động từ Backload WMS (kho VTB). Không trả lời thư này. Sai PIC: báo LOG Lead sửa ở Danh bạ PIC.</p></div>';
+    '<p>' + intro + '</p>' + remindTable(msg.tasks, msg.fresh) + how +
+    '<p style="color:#64748B;font-size:12px">Thư tự động từ Backload WMS (kho VTB).</p></div>';
   return { subject: subject, html: html };
 }
 
@@ -8433,11 +8430,12 @@ function trkRenderPics_() {
     var x = r.kinds[k]; if (!x) return '<span class="trk-zero">0</span>';
     return '<span class="trk-n ' + (x.level === 'ok' ? '' : x.level) + '" title="lâu nhất ' + x.maxDays + ' ngày" onclick="trkOpenItems_({pic:\'' + trkE_(r.picId || '__NONE__') + '\',kind:\'' + k + '\'})">' + x.n + '</span>';
   };
-  var hasMail = {}; d.picNames.forEach(function (p) { hasMail[p.id] = p.hasEmail; });
+  var hasMail = {}, inApp = {}; d.picNames.forEach(function (p) { hasMail[p.id] = p.hasEmail; inApp[p.id] = p.hasAccount; });
   var btn = function (r) {
     if (r.unmatched && authHas('PIC_MANAGE')) return '<button class="btn btn-sm btn-outline-primary" onclick="trkOpenItems_({pic:\'__NONE__\'})"><i class="ti ti-user-check"></i> Gán PIC</button>';
     var view = '<button class="btn btn-sm btn-outline-secondary" onclick="trkOpenItems_({pic:\'' + trkE_(r.picId || '__NONE__') + '\'})">Xem</button>';
-    if (!r.unmatched && authHas('PIC_MANAGE')) view += ' <button class="btn btn-sm btn-outline-warning" ' + (hasMail[r.picId] ? '' : 'disabled title="PIC chưa có email (thêm ở Danh bạ PIC)" ') +
+    if (!r.unmatched && authHas('PIC_MANAGE') && inApp[r.picId]) view += ' <span class="badge bg-light text-secondary border" title="PIC có tài khoản: việc hiện ở chuông Việc của tôi, không gửi email"><i class="ti ti-bell"></i> nhắc trên hệ thống</span>';
+    else if (!r.unmatched && authHas('PIC_MANAGE')) view += ' <button class="btn btn-sm btn-outline-warning" ' + (hasMail[r.picId] ? '' : 'disabled title="PIC chưa có email (thêm ở Danh bạ PIC)" ') +
       'onclick="trkRemindNow_(\'' + trkE_(r.picId) + '\', this)"><i class="ti ti-mail-forward"></i> Nhắc ngay</button>';
     return view;
   };
@@ -8473,7 +8471,7 @@ function trkRemindNow_(picId, btn) {
 
 /* ---------------- Quản trị → Nhắc việc (6.9.0 Phần C) ---------------- */
 var TRK_RESULT = { SENT: ['Đã gửi', 'success'], DEV_REDIRECT: ['DEV: gửi về chủ dự án', 'info'], SKIPPED: ['Bỏ qua', 'secondary'], ERROR: ['Lỗi', 'danger'], QUOTA: ['Hết hạn mức', 'danger'], NOTHING: ['Không có việc mới', 'light text-dark'] };
-var TRK_KIND = { PIC_BACKLOG: 'PIC · tồn đọng lần đầu', PIC_DAILY: 'PIC · việc mới', PIC_WEEKLY: 'PIC · thứ Hai', LEAD_DIGEST: 'LOG Lead · tổng hợp đỏ', NOW: 'Nhắc ngay', DAILY: 'Lần chạy' };
+var TRK_KIND = { PIC_BACKLOG: 'PIC · tồn đọng lần đầu', PIC_DAILY: 'PIC · việc mới', PIC_WEEKLY: 'PIC · thứ Hai', NOW: 'Nhắc ngay', DAILY: 'Lần chạy' };
 if (typeof ADMIN_RENDER !== 'undefined') ADMIN_RENDER.remind = function () {
   adminBody_('<div class="text-muted">Đang tải…</div>');
   apiCall('remind.status').then(function (r) { trkAdminRemind_(r); }).catch(adminErr_);
@@ -8481,16 +8479,18 @@ if (typeof ADMIN_RENDER !== 'undefined') ADMIN_RENDER.remind = function () {
 function trkAdminRemind_(r) {
   if (ADMIN_UI.tab !== 'remind') return;
   var badge = function (k) { var x = TRK_RESULT[k] || [k, 'secondary']; return '<span class="badge bg-' + x[1] + '">' + trkE_(x[0]) + '</span>'; };
-  var html = '<div class="mb-2">Mỗi sáng <b>7:30 ngày làm việc</b> (bỏ T7, CN, ngày lễ): mỗi PIC có việc vàng, đỏ hoặc sắp tới hạn nhận một thư; có việc đỏ thì CC LOG Lead. LOG Lead nhận thêm một thư tổng hợp việc đỏ. ' +
+  var html = '<div class="mb-2">Email chỉ gửi cho <b>PIC ngoài hệ thống</b> (phòng ban khác, không có tài khoản). Người có tài khoản xem việc ở chuông <b>Việc của tôi</b>, không nhận email. ' +
+    'Mỗi sáng <b>7:30 ngày làm việc</b> (bỏ T7, CN, ngày lễ): mỗi PIC ngoài có việc vàng, đỏ hoặc sắp tới hạn nhận một thư; có việc đỏ thì CC LOG Lead; PIC trả lời thư sẽ tới LOG Lead. ' +
     'Lần đầu gửi danh sách tồn đọng; sau đó chỉ gửi khi có việc mới chuyển màu; thứ Hai nhắc lại toàn bộ.</div>' +
     (r.prod ? '' : '<div class="alert alert-warning py-2">Bản <b>' + trkE_(r.env) + '</b>: mọi thư chỉ gửi về hộp thư chủ dự án' + (r.devTo ? ' (<b>' + trkE_(r.devTo) + '</b>)' : '') + ', tiêu đề có [DEV], ghi rõ lẽ ra gửi cho ai.</div>') +
     '<div class="row g-2 mb-3">' +
       '<div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Lịch 7:30</div><b class="' + (r.trigger ? 'text-success' : 'text-danger') + '">' + (r.trigger ? 'Đang bật' : 'Đang tắt') + '</b></div></div>' +
       '<div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Lần gửi gần nhất</div><b>' + trkE_(r.lastRun ? trkDmy_(r.lastRun) : 'chưa có') + '</b></div></div>' +
-      '<div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">PIC có email</div><b>' + r.picsWithEmail + '/' + r.pics + '</b></div></div>' +
+      '<div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">PIC ngoài hệ thống có email</div><b>' + r.picsWithEmail + '/' + r.pics + '</b> <span class="small text-muted">· ' + r.picsInApp + ' PIC có tài khoản</span></div></div>' +
       '<div class="col-6 col-md-3"><div class="border rounded p-2"><div class="small text-muted">Email LOG Lead · hạn mức thư còn</div><b>' + r.leadEmails + ' · ' + (r.quota === null ? '?' : r.quota) + '</b></div></div>' +
     '</div>' +
-    (r.leadEmails ? '' : '<div class="alert alert-light border py-2 small">Chưa có email LOG Lead: nhập Email cho tài khoản LOG Lead (Người dùng) hoặc gắn tài khoản đó vào một PIC có email.</div>') +
+    (r.noEmail.length ? '<div class="alert alert-light border py-2 small">PIC ngoài hệ thống chưa có email (sẽ không được nhắc): <b>' + r.noEmail.map(trkE_).join(', ') + '</b>. Thêm ở Danh bạ PIC.</div>' : '') +
+    (r.leadEmails ? '' : '<div class="alert alert-light border py-2 small">Chưa có email LOG Lead (để CC việc đỏ và nhận thư trả lời): nhập Email cho tài khoản LOG Lead (Người dùng) hoặc gắn tài khoản đó vào một PIC có email.</div>') +
     '<div class="d-flex flex-wrap gap-2 mb-3">' +
       (r.trigger ? '<button class="btn btn-outline-danger btn-sm" onclick="trkRemindTrigger_(false)"><i class="ti ti-player-pause"></i> Tắt nhắc tự động</button>'
                  : '<button class="btn btn-primary btn-sm" onclick="trkRemindTrigger_(true)"><i class="ti ti-player-play"></i> Bật nhắc tự động 7:30</button>') +
