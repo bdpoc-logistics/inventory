@@ -264,7 +264,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.8.0";
+  var ENV_VERSION = "6.9.0";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -551,6 +551,7 @@ function adminModal_() {
       '<div class="modal-body"><ul class="nav nav-tabs mb-3">' +
       '<li class="nav-item"><button class="nav-link active" data-admin-tab="users">Người dùng</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="roles">Vai trò</button></li>' +
+      '<li class="nav-item"><button class="nav-link" data-admin-tab="nextaction">Chuẩn hóa Kế hoạch</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="audit">Nhật ký hệ thống</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="system">Hệ thống</button></li></ul>' +
       '<div id="adminBody"></div></div></div></div></div>');
@@ -823,8 +824,9 @@ function adminTempHtml_(username, tempPassword, note) {
       <div class="side-group">Tra cứu</div>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#searchTab" type="button" role="tab" title="Tra cứu & Lịch sử"><i class="ti ti-search"></i><span>Tra cứu & Lịch sử</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
+      <button class="nav-link need-PIC_MANAGE" type="button" title="Danh bạ PIC" onclick="openPicDirectory_()"><i class="ti ti-address-book"></i><span>Danh bạ PIC</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.8.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.9.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -1244,7 +1246,7 @@ function adminTempHtml_(username, tempPassword, note) {
 <div class="modal fade" id="quickBinModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-info text-white"><h5 class="modal-title fw-bold"><i class="ti ti-replace"></i> Đổi vị trí Bin (Đảo kho)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-info mb-3">Đang chọn <b id="quickBinCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">BIN MỚI *</label><input type="text" id="quickBinNewName" class="form-control fw-bold border-info" style="text-transform: uppercase;"></div><div class="mb-3"><label class="form-label small-label">LÝ DO</label><textarea id="quickBinRemark" class="form-control" rows="2"></textarea></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-info text-white fw-bold shadow-sm" onclick="saveQuickChangeBin()"><i class="ti ti-device-floppy"></i> Lưu Vị Trí Mới</button></div></div></div></div>
 
 <!-- 4. MODAL: ĐẶT KẾ HOẠCH (NEXT ACTION) -->
-<div class="modal fade" id="nextActionModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold"><i class="ti ti-target"></i> Đặt Kế hoạch xử lý (Next Action)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-success mb-3">Đang chọn <b id="nextActionCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">CHỌN KẾ HOẠCH MỚI *</label><select id="naSelectAction" class="form-select fw-bold border-success"><option value="">-- Chọn Action --</option><option value="Send to Repair">Send to Repair (Gửi sửa chữa)</option><option value="Send to Calibrate">Send to Calibrate (Gửi kiểm định)</option><option value="Ready to Reuse">Ready to Reuse (Sẵn sàng xuất dùng)</option><option value="Pending Scrap">Pending Scrap (Chờ thanh lý)</option><option value="Pending Decision">Pending Decision (Chờ đánh giá)</option></select></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-success text-white fw-bold shadow-sm" onclick="saveNextAction()"><i class="ti ti-device-floppy"></i> Cập nhật Action</button></div></div></div></div>
+<div class="modal fade" id="nextActionModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog"><div class="modal-content"><div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold"><i class="ti ti-target"></i> Đặt Kế hoạch xử lý (Next Action)</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><div class="alert alert-light border border-success mb-3">Đang chọn <b id="nextActionCount" class="text-danger fs-5">0</b> mặt hàng.</div><div class="mb-3"><label class="form-label small-label">CHỌN KẾ HOẠCH MỚI *</label><select id="naSelectAction" class="form-select fw-bold border-success"><option value="">-- Chọn Kế hoạch --</option><option value="Chờ quyết định">Chờ quyết định</option><option value="Sửa chữa">Sửa chữa</option><option value="Hiệu chuẩn">Hiệu chuẩn</option><option value="Trả giàn">Trả giàn</option><option value="Giữ kho dự phòng">Giữ kho dự phòng (cần LOG Lead duyệt, 6.9.0 Phần B)</option><option value="Thanh lý">Thanh lý</option></select></div></div><div class="modal-footer bg-light"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button><button type="button" class="btn btn-success text-white fw-bold shadow-sm" onclick="saveNextAction()"><i class="ti ti-device-floppy"></i> Cập nhật Action</button></div></div></div></div>
 
 <!-- 5. MODAL: DRILL-DOWN CHI TIẾT VENDOR -->
 <div class="modal fade" id="vendorDetailModal" tabindex="-1" aria-hidden="true"><div class="modal-dialog modal-xl modal-dialog-scrollable" style="max-width: 90vw;"><div class="modal-content border-0"><div class="modal-header bg-warning text-dark" style="border-bottom: 3px solid #d97706;"><div><h5 class="modal-title fw-bold mb-0"><i class="ti ti-building"></i> Chi tiết hàng hóa đang tại Vendor: <span id="vdModalVendorName" class="text-danger"></span></h5><div class="small mt-1">Tổng quan các Phiếu xuất (Delivery Tickets) chưa hoàn tất</div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body bg-light" id="vdModalContent"></div><div class="modal-footer bg-white"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button></div></div></div></div>
@@ -2038,7 +2040,7 @@ function adminTempHtml_(username, tempPassword, note) {
   function dNum_(n) { return typeof formatNumber === 'function' ? formatNumber(n) : String(n); }
   function dDays_(d) { const t = Date.parse(d); return isNaN(t) ? 0 : Math.max(0, Math.floor((Date.now() - t) / 86400000)); }
   function vendorKey_(name) { return String(name || 'VENDOR').trim().replace(/\s+/g, ' ').toUpperCase(); }
-  function isPendingAction_(na) { const u = String(na || '').trim().toUpperCase(); return !u || u === 'PENDING DECISION' || u === 'REVIEW' || u === 'UNKNOWN' || u.indexOf('CHƯA') === 0; }
+  function isPendingAction_(na) { const u = String(na || '').trim().toUpperCase(); return !u || u === 'PENDING DECISION' || u === 'REVIEW' || u === 'UNKNOWN' || u.indexOf('CHƯA') === 0 || u === 'CHỜ QUYẾT ĐỊNH'; }
   function riskLevel_(days) { return days > DASH_CFG.vendorCrit ? 'crit' : (days > DASH_CFG.vendorWarn ? 'warn' : 'ok'); }
   function riskLabel_(lv) { return tr_(lv === 'crit' ? 'Cao' : (lv === 'warn' ? 'Trung bình' : 'Thấp')); }
 
@@ -2167,7 +2169,7 @@ function adminTempHtml_(username, tempPassword, note) {
     }
     const nCv = document.getElementById('dashNextChart');
     if (nCv) {
-      const st = {}; M.inv.forEach(i => { const k = String(i.NEXT_ACTION || '').trim() || 'Pending Decision'; st[k] = (st[k] || 0) + 1; });
+      const st = {}; M.inv.forEach(i => { const k = String(i.NEXT_ACTION || '').trim() || 'Chờ quyết định'; st[k] = (st[k] || 0) + 1; });
       const keys = Object.keys(st).sort((a, b) => st[b] - st[a]);
       const colOf = k => { const u = k.toUpperCase(); if (isPendingAction_(k)) return DC.warn; if (/READY|REUSE/.test(u)) return DC.ok; if (/SCRAP|CLOSED/.test(u)) return DC.closed; if (/REPAIR|CALIBRAT/.test(u)) return DC.accent; return DC.steel2; };
       DASH.charts.next = new Chart(nCv, {
@@ -3258,6 +3260,178 @@ if (typeof module !== 'undefined') module.exports = { MTN_IMPORT_FIELDS: MTN_IMP
 </script>
 
 <script>
+// SINH TỰ ĐỘNG từ core/Tracking.js bởi tools/sync-ui-core.js — không sửa tay.
+/**
+ * Theo dõi MTN và việc PIC (6.9.0 — docs/decisions/690_Theo_doi_MTN_va_viec_PIC.md, duyệt 17/12/2026).
+ * Phần A: danh sách Kế hoạch chuẩn, quy đổi giá trị cũ, khớp tên PIC với danh bạ.
+ * Thuần logic: chạy trên Apps Script (0_core_Tracking) và Node (kiểm thử); giao diện dùng qua Core_Tracking.html.
+ */
+
+// 6 giá trị Kế hoạch chuẩn (C5). Lưu trong Master_Items.NEXT_ACTION bằng TÊN HIỂN THỊ (label).
+var NEXT_ACTION_STD = [
+  { code: 'PENDING_DECISION', label: 'Chờ quyết định' },
+  { code: 'REPAIR',           label: 'Sửa chữa' },
+  { code: 'CALIBRATION',      label: 'Hiệu chuẩn' },
+  { code: 'RETURN_RIG',       label: 'Trả giàn' },
+  { code: 'KEEP_SPARE',       label: 'Giữ kho dự phòng' },
+  { code: 'SCRAP',            label: 'Thanh lý' }
+];
+// Giá trị hệ thống tự ghi khi món đã ra khỏi kho (xuất dùng, lắp ráp vào cụm khác). Người dùng không chọn.
+var NEXT_ACTION_CLOSED = { code: 'CLOSED', label: 'Đã đóng' };
+
+/** Bỏ dấu tiếng Việt, viết hoa, gộp khoảng trắng. */
+function trkFold(v) {
+  return String(v === null || v === undefined ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Mã Kế hoạch chuẩn của một giá trị bất kỳ (chuẩn hoặc cũ). Trống / không nhận ra → Chờ quyết định. */
+function naCode(v) {
+  var t = trkFold(v);
+  if (!t) return 'PENDING_DECISION';
+  for (var i = 0; i < NEXT_ACTION_STD.length; i++) if (t === trkFold(NEXT_ACTION_STD[i].label) || t === NEXT_ACTION_STD[i].code) return NEXT_ACTION_STD[i].code;
+  if (t === trkFold(NEXT_ACTION_CLOSED.label) || /\bCLOSED\b|ASSEMBL|CONSUM/.test(t)) return 'CLOSED';
+  if (/CALIB|KIEM DINH|HIEU CHUAN/.test(t)) return 'CALIBRATION';
+  if (/SCRAP|DISPOS|THANH LY|\bHUY\b|WRITE.?OFF/.test(t)) return 'SCRAP';
+  if (/REPAIR|\bSUA\b|SUA CHUA|OVERHAUL|BAO HANH|WARRANT/.test(t)) return 'REPAIR';
+  if (/KEEP|SPARE|DU PHONG|GIU KHO|LUU KHO/.test(t)) return 'KEEP_SPARE';
+  if (/RETURN|REUSE|\bRIG\b|OFFSHORE|\bGIAN\b|STOCK|READY|SAN SANG|DUNG LAI/.test(t)) return 'RETURN_RIG';
+  return 'PENDING_DECISION';
+}
+
+function naLabel(code) {
+  if (code === 'CLOSED') return NEXT_ACTION_CLOSED.label;
+  for (var i = 0; i < NEXT_ACTION_STD.length; i++) if (NEXT_ACTION_STD[i].code === code) return NEXT_ACTION_STD[i].label;
+  return '';
+}
+function naStdLabels() { return NEXT_ACTION_STD.map(function (x) { return x.label; }); }
+/** Tên đúng chuẩn (một trong 6 giá trị hoặc "Đã đóng")? */
+function naIsStd(v) { var s = String(v || '').trim(); return s === NEXT_ACTION_CLOSED.label || naStdLabels().indexOf(s) >= 0; }
+
+/**
+ * Bảng quy đổi cho công cụ "Chuẩn hóa Kế hoạch".
+ * @param {Array<{value, count}>} values giá trị đang có (kể cả trống) và số món
+ * @return {Array<{old, count, code, label, changed}>} xếp: cần đổi trước, nhiều món trước
+ */
+function naMigrationPlan(values) {
+  return (values || []).map(function (v) {
+    var old = String(v.value === null || v.value === undefined ? '' : v.value).trim(), code = naCode(old), label = naLabel(code);
+    return { old: old, count: Number(v.count) || 0, code: code, label: label, changed: old !== label };
+  }).sort(function (a, b) { return (b.changed - a.changed) || (b.count - a.count) || a.old.localeCompare(b.old); });
+}
+
+/* ---------------- Danh bạ PIC ---------------- */
+
+var PIC_TITLE_RE_ = /^(MR|MRS|MS|MISS|DR|ENG|KS|ANH|CHI|EM|ONG|BA|CO|CHU)\.?\s+/;
+
+/** Khóa so tên PIC: bỏ dấu, bỏ danh xưng (Mr, Ms, anh, chị…), bỏ ký tự lạ. "Mr. Nguyễn Bá Tùng" → "NGUYEN BA TUNG". */
+function picKey(name) {
+  var t = trkFold(name).replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  var prev;
+  do { prev = t; t = t.replace(PIC_TITLE_RE_, ''); } while (t !== prev);
+  return t;
+}
+
+/** Tách ô "tên gọi khác" (ngăn bằng ; , hoặc xuống dòng). */
+function picAliases(v) {
+  return String(v || '').split(/[;,\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+/** Mọi khóa tên của một PIC (họ tên + tên gọi khác). */
+function picKeysOf(p) {
+  var out = [];
+  [p.FULL_NAME].concat(picAliases(p.ALIASES)).forEach(function (n) { var k = picKey(n); if (k && out.indexOf(k) < 0) out.push(k); });
+  return out;
+}
+
+/**
+ * Khớp một tên PIC (chữ tự do trên món hàng) với danh bạ.
+ * Chỉ PIC đang hoạt động. Một tên khớp 2 người khác nhau → ambiguous (không tự gán).
+ * @return {{id, how}} how: 'name' | 'alias' | 'ambiguous' | ''
+ */
+function picMatch(name, directory) {
+  var k = picKey(name);
+  if (!k) return { id: '', how: '' };
+  var hits = [], how = '';
+  (directory || []).forEach(function (p) {
+    if (String(p.ACTIVE).toUpperCase() === 'FALSE' || p.ACTIVE === false) return;
+    if (picKey(p.FULL_NAME) === k) { if (hits.indexOf(p.PIC_ID) < 0) hits.push(p.PIC_ID); how = how || 'name'; }
+    else if (picAliases(p.ALIASES).some(function (a) { return picKey(a) === k; })) { if (hits.indexOf(p.PIC_ID) < 0) hits.push(p.PIC_ID); how = how || 'alias'; }
+  });
+  if (hits.length > 1) return { id: '', how: 'ambiguous', ids: hits };
+  return hits.length ? { id: hits[0], how: how } : { id: '', how: '' };
+}
+
+/**
+ * Gom tên PIC đang có trên món hàng thành nhóm theo khóa tên, kèm kết quả khớp danh bạ.
+ * @param {Array<{name, count}>} names
+ * @return {Array<{key, names:[{name,count}], count, best, match}>} chưa khớp trước, nhiều món trước
+ */
+function picGroupNames(names, directory) {
+  var groups = {};
+  (names || []).forEach(function (n) {
+    var k = picKey(n.name); if (!k) return;
+    var g = groups[k] || (groups[k] = { key: k, names: [], count: 0 });
+    g.names.push({ name: String(n.name).trim(), count: Number(n.count) || 0 }); g.count += Number(n.count) || 0;
+  });
+  return Object.keys(groups).map(function (k) {
+    var g = groups[k];
+    g.names.sort(function (a, b) { return b.count - a.count; });
+    // Tên đề xuất: cách viết có dấu, nhiều món nhất; bỏ danh xưng đầu
+    var withMarks = g.names.filter(function (x) { return x.name !== trkFold(x.name) && /[^\x00-\x7F]/.test(x.name); });
+    g.best = picCleanName((withMarks[0] || g.names[0]).name);
+    g.match = picMatch(g.names[0].name, directory);
+    return g;
+  }).sort(function (a, b) { return (!!a.match.id - !!b.match.id) || (b.count - a.count) || a.key.localeCompare(b.key); });
+}
+
+/** Bỏ danh xưng đầu tên, giữ dấu: "Mr. Nguyễn Bá Tùng" → "Nguyễn Bá Tùng". */
+function picCleanName(name) {
+  var s = String(name || '').replace(/\s+/g, ' ').trim(), prev;
+  do { prev = s; s = s.replace(/^(mr|mrs|ms|miss|dr|eng|ks|anh|chị|chi|em|ông|ong|bà|ba|cô|co|chú|chu)\.?\s+/i, ''); } while (s !== prev);
+  return s;
+}
+
+var PIC_EMAIL_RE_ = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+/**
+ * Kiểm một bản ghi PIC trước khi lưu. Trả chuỗi lỗi hoặc ''.
+ * Không cho trùng họ tên / tên gọi khác với một PIC đang hoạt động khác.
+ */
+function picProblem(rec, directory) {
+  var name = String(rec.FULL_NAME || '').trim();
+  if (!name) return 'Cần họ tên PIC.';
+  if (!picKey(name)) return 'Họ tên PIC không hợp lệ.';
+  var email = String(rec.EMAIL || '').trim();
+  if (email && !PIC_EMAIL_RE_.test(email)) return 'Email không đúng dạng: ' + email;
+  if (String(rec.ACTIVE).toUpperCase() === 'FALSE' || rec.ACTIVE === false) return '';
+  var mine = picKeysOf(rec), clash = '';
+  (directory || []).some(function (p) {
+    if (p.PIC_ID === rec.PIC_ID || String(p.ACTIVE).toUpperCase() === 'FALSE' || p.ACTIVE === false) return false;
+    var hit = picKeysOf(p).filter(function (k) { return mine.indexOf(k) >= 0; })[0];
+    if (hit) { clash = 'Tên "' + hit + '" đã thuộc PIC ' + p.FULL_NAME + ' (' + p.PIC_ID + '). Sửa PIC đó hoặc bỏ tên này.'; return true; }
+    return false;
+  });
+  return clash;
+}
+
+/** Mã PIC tiếp theo: PIC-001, PIC-002… */
+function picNextId(ids) {
+  var max = 0;
+  (ids || []).forEach(function (id) { var m = /^PIC-(\d+)$/.exec(String(id || '')); if (m) max = Math.max(max, Number(m[1])); });
+  return 'PIC-' + String(max + 1).padStart(3, '0');
+}
+
+if (typeof module !== 'undefined') module.exports = {
+  NEXT_ACTION_STD: NEXT_ACTION_STD, NEXT_ACTION_CLOSED: NEXT_ACTION_CLOSED, trkFold: trkFold,
+  naCode: naCode, naLabel: naLabel, naStdLabels: naStdLabels, naIsStd: naIsStd, naMigrationPlan: naMigrationPlan,
+  picKey: picKey, picAliases: picAliases, picKeysOf: picKeysOf, picMatch: picMatch, picGroupNames: picGroupNames,
+  picCleanName: picCleanName, picProblem: picProblem, picNextId: picNextId
+};
+
+</script>
+
+<script>
 // =========================================================================
 // Bộ đọc file Excel MTN (6.2.0): tách nguyên vẹn từ tab Nhập kho (V5.6) để
 // tab Nhập kho (bờ) và màn hình Offshore (Material Man) dùng chung một cách đọc.
@@ -3857,7 +4031,7 @@ function buildInboundRowHTML(rowNum, item, totalCols) {
     <td><input type="number" min="0" class="form-control item-qty text-center fw-bold text-primary" value="${item.qty}" title="SL thực nhận"></td>
     <td><input type="text" class="form-control item-bin text-center" value="${escapeHtml(item.bin)}"></td>
     <td><input type="text" class="form-control item-asset text-center" value="${escapeHtml(item.asset)}"></td>
-    <td><input type="text" class="form-control item-pic" value="${escapeHtml(item.pic || '')}" placeholder="PIC..."></td>
+    <td><input type="text" class="form-control item-pic" list="picDatalist" value="${escapeHtml(item.pic || '')}" placeholder="PIC..."></td>
     <td><input type="text" class="form-control item-remarks" value="${escapeHtml(item.remarks || '')}" placeholder="Ghi chú..."></td>
   `;
   if (totalCols >= 13) {
@@ -7553,6 +7727,215 @@ function balExport_() {
   var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Chi tiet');
   XLSX.writeFile(wb, 'Can_doi_' + BAL.detail.group.replace(':', '_') + '_' + BAL.data.period.from + '_' + BAL.data.period.to + '.xlsx');
 }
+</script>
+
+<!-- 6.9.0 Phần A (docs/decisions/690_Theo_doi_MTN_va_viec_PIC.md): Danh bạ PIC (LOG Lead, Quản trị) và Chuẩn hóa Kế hoạch (Quản trị). -->
+<style>
+  body:not(.perm-PIC_MANAGE) .need-PIC_MANAGE { display: none !important; }
+  .pic-tbl td, .pic-tbl th { vertical-align: middle; font-size: 13px; }
+  .pic-alias { font-size: 12px; color: var(--bs-secondary-color, #6c757d); }
+  .pic-grp { border: 1px solid #dee2e6; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .pic-grp .nm { display: inline-block; background: #f1f3f5; border-radius: 6px; padding: 1px 6px; margin: 2px 4px 2px 0; font-size: 12px; }
+  .na-tbl td, .na-tbl th { vertical-align: middle; font-size: 13px; }
+  @media (max-width: 767.98px) {
+    /* Điện thoại: mỗi PIC là một thẻ */
+    .pic-tbl thead { display: none; }
+    .pic-tbl tr { display: block; border: 1px solid #dee2e6; border-radius: 8px; margin-bottom: 8px; padding: 6px 8px; }
+    .pic-tbl td { display: block; border: 0; padding: 2px 0; }
+    .pic-tbl td[data-l]:before { content: attr(data-l) ': '; color: #6c757d; font-size: 12px; }
+    .na-tbl thead { display: none; }
+    .na-tbl tr { display: block; border: 1px solid #dee2e6; border-radius: 8px; margin-bottom: 8px; padding: 6px 8px; }
+    .na-tbl td { display: block; border: 0; padding: 2px 0; }
+  }
+</style>
+<script>
+var PICD = { list: [], accounts: [], scan: null, q: '', edit: null };
+
+function picE_(v) { return typeof authEsc_ === 'function' ? authEsc_(v) : String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function picErr_(e) { showToast((e && e.message) || 'Có lỗi xảy ra.', 'danger'); }
+
+function picModal_() {
+  if (!document.getElementById('picDirModal')) {
+    document.body.insertAdjacentHTML('beforeend',
+      '<div class="modal fade" id="picDirModal" tabindex="-1"><div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down"><div class="modal-content">' +
+      '<div class="modal-header"><h5 class="modal-title"><i class="ti ti-address-book"></i> Danh bạ PIC</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+      '<div class="modal-body"><div class="small text-muted mb-2">PIC là người chịu trách nhiệm quyết định và xử lý món hàng. Có email thì PIC nhận nhắc việc mỗi sáng (6.9.0 Phần C). ' +
+      'Tên PIC trên món hàng (chữ ghi khi nhập kho, "Attn:" trên MTN) được tự khớp với họ tên hoặc tên gọi khác ở đây, không phân biệt dấu và danh xưng Mr/Ms.</div>' +
+      '<div class="d-flex flex-wrap gap-2 mb-2"><input id="picQ" class="form-control form-control-sm" style="max-width:280px" placeholder="Tìm tên, bộ phận, email…" oninput="PICD.q=this.value;picRenderList_()">' +
+      '<button class="btn btn-primary btn-sm" onclick="picForm_(null)"><i class="ti ti-user-plus"></i> Thêm PIC</button>' +
+      '<button class="btn btn-outline-primary btn-sm" onclick="picScan_()"><i class="ti ti-users-group"></i> Gom tên PIC hiện có</button></div>' +
+      '<div id="picForm"></div><div id="picScanBox"></div><div id="picList" class="text-muted">Đang tải…</div></div></div></div></div>');
+  }
+  return bootstrap.Modal.getOrCreateInstance(document.getElementById('picDirModal'));
+}
+
+function openPicDirectory_() {
+  picModal_().show();
+  document.getElementById('picForm').innerHTML = ''; document.getElementById('picScanBox').innerHTML = '';
+  picLoad_();
+}
+
+function picLoad_() {
+  return apiCall('pic.list').then(function (r) {
+    PICD.list = r.pics || []; PICD.accounts = r.accounts || [];
+    picFillDatalist_(PICD.list);
+    picRenderList_();
+  }).catch(picErr_);
+}
+
+function picRenderList_() {
+  var el = document.getElementById('picList'); if (!el) return;
+  var q = picKey(PICD.q || ''), acc = {};
+  PICD.accounts.forEach(function (a) { acc[a.id] = a; });
+  var rows = PICD.list.filter(function (p) {
+    if (!q) return true;
+    return picKey([p.FULL_NAME, p.ALIASES, p.DEPARTMENT, p.ASSET, p.EMAIL].join(' ')).indexOf(q) >= 0;
+  });
+  if (!PICD.list.length) { el.innerHTML = '<div class="alert alert-light border">Chưa có PIC nào. Bấm <b>Gom tên PIC hiện có</b> để tạo nhanh từ tên đang ghi trên món hàng.</div>'; return; }
+  el.innerHTML = '<div class="small text-muted mb-1">' + PICD.list.filter(function (p) { return p.ACTIVE; }).length + ' PIC đang hoạt động · ' +
+    PICD.list.filter(function (p) { return p.ACTIVE && !p.EMAIL; }).length + ' PIC chưa có email</div>' +
+    '<div class="table-responsive"><table class="table table-sm pic-tbl"><thead><tr><th>Họ tên</th><th>Bộ phận / giàn</th><th>Email</th><th>Tài khoản</th><th class="text-end">Số món</th><th>Trạng thái</th><th></th></tr></thead><tbody>' +
+    rows.map(function (p) {
+      var a = acc[p.USER_ID];
+      return '<tr' + (p.ACTIVE ? '' : ' class="text-muted"') + '><td><b>' + picE_(p.FULL_NAME) + '</b> <span class="text-muted small">' + picE_(p.PIC_ID) + '</span>' +
+        (p.ALIASES ? '<div class="pic-alias">Tên gọi khác: ' + picE_(p.ALIASES) + '</div>' : '') + '</td>' +
+        '<td data-l="Bộ phận">' + picE_([p.DEPARTMENT, p.ASSET].filter(Boolean).join(' · ')) + '</td>' +
+        '<td data-l="Email">' + (p.EMAIL ? picE_(p.EMAIL) : '<span class="badge bg-warning text-dark">chưa có</span>') + '</td>' +
+        '<td data-l="Tài khoản">' + (a ? picE_(a.username) : '') + '</td>' +
+        '<td data-l="Số món" class="text-md-end">' + (p.items || 0) + '</td>' +
+        '<td>' + (p.ACTIVE ? '<span class="badge bg-success">Hoạt động</span>' : '<span class="badge bg-secondary">Ngưng</span>') + '</td>' +
+        '<td class="text-md-end"><button class="btn btn-outline-secondary btn-sm" onclick="picForm_(\'' + picE_(p.PIC_ID) + '\')">Sửa</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+/** Form thêm / sửa. pre: bản ghi điền sẵn (từ Gom tên). */
+function picForm_(id, pre) {
+  var p = id ? PICD.list.filter(function (x) { return x.PIC_ID === id; })[0] : (pre || {});
+  PICD.edit = id || '';
+  var accOpts = '<option value="">(không có)</option>' + PICD.accounts.map(function (a) {
+    return '<option value="' + picE_(a.id) + '"' + (a.id === p.USER_ID ? ' selected' : '') + '>' + picE_(a.name + ' · ' + a.username) + '</option>';
+  }).join('');
+  var assets = ['', 'MT1', 'PQP', 'FSO', 'VTB'].map(function (x) { return '<option' + (x === (p.ASSET || '') ? ' selected' : '') + '>' + x + '</option>'; }).join('');
+  document.getElementById('picForm').innerHTML =
+    '<div class="card card-body mb-3 border-primary"><div class="fw-bold mb-2">' + (id ? 'Sửa PIC ' + picE_(id) : 'Thêm PIC') + '</div><div class="row g-2">' +
+    '<div class="col-md-4"><label class="form-label small">Họ tên *</label><input id="pfName" class="form-control form-control-sm" value="' + picE_(p.FULL_NAME || '') + '"></div>' +
+    '<div class="col-md-8"><label class="form-label small">Tên gọi khác (ngăn bằng dấu ;)</label><input id="pfAlias" class="form-control form-control-sm" value="' + picE_(p.ALIASES || '') + '" placeholder="Các cách viết đã gặp: Tung NB; Mr Tùng"></div>' +
+    '<div class="col-md-3"><label class="form-label small">Bộ phận</label><input id="pfDept" class="form-control form-control-sm" value="' + picE_(p.DEPARTMENT || '') + '" placeholder="Cơ khí, Điện, Hóa nghiệm…"></div>' +
+    '<div class="col-md-2"><label class="form-label small">Giàn</label><select id="pfAsset" class="form-select form-select-sm">' + assets + '</select></div>' +
+    '<div class="col-md-4"><label class="form-label small">Email (nhận nhắc việc)</label><input id="pfEmail" type="email" class="form-control form-control-sm" value="' + picE_(p.EMAIL || '') + '"></div>' +
+    '<div class="col-md-3"><label class="form-label small">Tài khoản hệ thống</label><select id="pfUser" class="form-select form-select-sm">' + accOpts + '</select></div>' +
+    '<div class="col-12"><div class="form-check"><input class="form-check-input" type="checkbox" id="pfActive"' + (p.ACTIVE === false ? '' : ' checked') + '><label class="form-check-label small" for="pfActive">Đang hoạt động (bỏ tích khi PIC nghỉ hoặc chuyển đi; món của PIC sẽ về LOG Lead)</label></div></div>' +
+    '</div><div class="mt-2 d-flex gap-2"><button class="btn btn-primary btn-sm" id="pfSave" onclick="picSave_()"><i class="ti ti-device-floppy"></i> Lưu</button>' +
+    '<button class="btn btn-outline-secondary btn-sm" onclick="document.getElementById(\'picForm\').innerHTML=\'\'">Hủy</button></div></div>';
+  document.getElementById('pfName').focus();
+}
+
+function picSave_() {
+  var v = function (id) { return document.getElementById(id).value.trim(); };
+  var data = { PIC_ID: PICD.edit, FULL_NAME: v('pfName'), ALIASES: v('pfAlias'), DEPARTMENT: v('pfDept'), ASSET: v('pfAsset'), EMAIL: v('pfEmail'), USER_ID: v('pfUser'), ACTIVE: document.getElementById('pfActive').checked };
+  var prob = picProblem(data, PICD.list);
+  if (prob) { showToast(prob, 'warning'); return; }
+  var b = document.getElementById('pfSave'); b.disabled = true;
+  apiCall('pic.save', data).then(function (r) {
+    showToast('Đã lưu PIC ' + r.pic.FULL_NAME + '. ' + r.linked + ' món đã khớp với danh bạ.', 'success');
+    document.getElementById('picForm').innerHTML = '';
+    return picLoad_().then(function () { if (PICD.scan) picScan_(); });
+  }).catch(function (e) { b.disabled = false; picErr_(e); });
+}
+
+/** Gom tên PIC đang ghi trên món hàng; nhóm chưa khớp có nút Tạo PIC / Thêm vào PIC có sẵn. */
+function picScan_() {
+  var box = document.getElementById('picScanBox');
+  box.innerHTML = '<div class="text-muted small mb-2">Đang gom tên…</div>';
+  apiCall('pic.scan').then(function (r) {
+    PICD.scan = r;
+    var open = r.groups.filter(function (g) { return !g.match.id; });
+    var opts = PICD.list.filter(function (p) { return p.ACTIVE; }).map(function (p) { return '<option value="' + picE_(p.PIC_ID) + '">' + picE_(p.FULL_NAME) + '</option>'; }).join('');
+    box.innerHTML = '<div class="card card-body mb-3"><div class="d-flex justify-content-between align-items-start"><div><b>Tên PIC đang ghi trên món hàng</b>' +
+      '<div class="small text-muted">' + r.groups.length + ' người (gộp các cách viết giống nhau) · ' + r.matched + ' đã khớp danh bạ · ' + open.length + ' chưa khớp · ' + r.noPic + ' món chưa ghi PIC</div></div>' +
+      '<button class="btn-close" onclick="PICD.scan=null;document.getElementById(\'picScanBox\').innerHTML=\'\'"></button></div>' +
+      (open.length ? '' : '<div class="text-success small mt-2">Mọi tên PIC đã khớp danh bạ.</div>') +
+      open.map(function (g, i) {
+        return '<div class="pic-grp mt-2"><div class="d-flex flex-wrap justify-content-between gap-2"><div><b>' + picE_(g.best) + '</b> <span class="text-muted small">' + g.count + ' món</span>' +
+          (g.match.how === 'ambiguous' ? ' <span class="badge bg-warning text-dark">trùng tên gọi khác của nhiều PIC</span>' : '') +
+          '<div>' + g.names.map(function (n) { return '<span class="nm">' + picE_(n.name) + ' · ' + n.count + '</span>'; }).join('') + '</div></div>' +
+          '<div class="d-flex flex-wrap gap-1 align-items-start"><button class="btn btn-sm btn-primary" onclick="picFromGroup_(' + i + ')">Tạo PIC</button>' +
+          (opts ? '<select class="form-select form-select-sm" style="width:auto" id="picMerge' + i + '"><option value="">Thêm vào PIC có sẵn…</option>' + opts + '</select>' +
+            '<button class="btn btn-sm btn-outline-primary" onclick="picMergeGroup_(' + i + ')">Thêm</button>' : '') + '</div></div></div>';
+      }).join('') + '</div>';
+    PICD.open = open;
+  }).catch(function (e) { box.innerHTML = ''; picErr_(e); });
+}
+
+function picFromGroup_(i) {
+  var g = PICD.open[i];
+  var aliases = g.names.map(function (n) { return n.name; }).filter(function (n) { return n !== g.best; }); // máy chủ bỏ cách viết trùng khóa với họ tên
+  picForm_(null, { FULL_NAME: g.best, ALIASES: aliases.join('; ') });
+  document.getElementById('picForm').scrollIntoView({ block: 'nearest' });
+}
+
+function picMergeGroup_(i) {
+  var g = PICD.open[i], id = document.getElementById('picMerge' + i).value;
+  if (!id) { showToast('Chọn PIC để thêm tên vào.', 'warning'); return; }
+  var p = PICD.list.filter(function (x) { return x.PIC_ID === id; })[0];
+  var al = picAliases(p.ALIASES).concat(g.names.map(function (n) { return n.name; }));
+  var data = Object.assign({}, p, { ALIASES: al.join('; ') });
+  delete data.items; delete data.UPDATED_BY; delete data.UPDATED_AT;
+  apiCall('pic.save', data).then(function (r) {
+    showToast('Đã thêm ' + g.names.length + ' cách viết vào ' + p.FULL_NAME + '. ' + r.linked + ' món đã khớp.', 'success');
+    return picLoad_().then(picScan_);
+  }).catch(picErr_);
+}
+
+/* ---------- Ô PIC khi nhập kho: gợi ý tên từ danh bạ ---------- */
+function picFillDatalist_(list) {
+  var dl = document.getElementById('picDatalist');
+  if (!dl) { dl = document.createElement('datalist'); dl.id = 'picDatalist'; document.body.appendChild(dl); }
+  var names = [];
+  (list || []).forEach(function (p) { if (p.ACTIVE && names.indexOf(p.FULL_NAME) < 0) names.push(p.FULL_NAME); });
+  dl.innerHTML = names.map(function (n) { return '<option value="' + picE_(n) + '">'; }).join('');
+}
+var PIC_DL_LOADED_ = false;
+document.addEventListener('focusin', function (ev) {
+  if (PIC_DL_LOADED_ || !ev.target.classList || !ev.target.classList.contains('item-pic')) return;
+  PIC_DL_LOADED_ = true;
+  apiCall('pic.list').then(function (r) { picFillDatalist_(r.pics); }).catch(function () { PIC_DL_LOADED_ = false; });
+});
+
+/* ---------- Quản trị → Chuẩn hóa Kế hoạch ---------- */
+if (typeof ADMIN_RENDER !== 'undefined') ADMIN_RENDER.nextaction = function () {
+  adminBody_('<div class="text-muted">Đang tải…</div>');
+  apiCall('nextAction.preview').then(function (r) {
+    if (ADMIN_UI.tab !== 'nextaction') return;
+    PICD.na = r;
+    var labels = r.labels.concat([r.closedLabel]);
+    var need = r.plan.filter(function (p) { return p.changed; });
+    adminBody_('<div class="mb-2">Kế hoạch (Next Action) chuẩn gồm 6 giá trị: <b>' + r.labels.map(picE_).join(', ') + '</b>. ' +
+      '"' + picE_(r.closedLabel) + '" do hệ thống tự ghi khi món đã xuất hẳn hoặc lắp vào cụm khác.</div>' +
+      '<div class="small text-muted mb-2">Xem cột "Giá trị mới", sửa nếu đề xuất chưa đúng, rồi bấm Áp dụng. Mỗi thay đổi được ghi nhật ký. Quy đổi không ghi ngày quyết định: món cũ tính hạn từ ngày nhập kho.</div>' +
+      '<div class="mb-2">Danh sách chọn trong sheet Lists: ' + (r.listStd ? '<span class="badge bg-success">đã chuẩn</span>' : '<span class="badge bg-warning text-dark">chưa chuẩn</span> <span class="small">' + picE_(r.listValues.join(', ') || '(trống)') + '</span>') + '</div>' +
+      '<div class="table-responsive"><table class="table table-sm na-tbl"><thead><tr><th>Giá trị đang có</th><th class="text-end">Số món</th><th>Giá trị mới</th></tr></thead><tbody>' +
+      r.plan.map(function (p, i) {
+        return '<tr><td>' + (p.old ? picE_(p.old) : '<i class="text-muted">(trống)</i>') + (p.changed ? '' : ' <span class="badge bg-success">đã chuẩn</span>') + '</td>' +
+          '<td class="text-md-end">' + p.count + ' món</td><td>' + (p.changed ? '<select class="form-select form-select-sm" data-na="' + i + '">' +
+            labels.map(function (l) { return '<option' + (l === p.label ? ' selected' : '') + '>' + picE_(l) + '</option>'; }).join('') + '</select>' : picE_(p.label)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<button class="btn btn-primary" id="naApplyBtn"' + (need.length || !r.listStd ? '' : ' disabled') + '><i class="ti ti-wand"></i> Áp dụng (' + need.reduce(function (s, p) { return s + p.count; }, 0) + ' món)</button>');
+    document.getElementById('naApplyBtn').onclick = function () {
+      var map = {}, n = 0;
+      document.querySelectorAll('[data-na]').forEach(function (s) { var p = PICD.na.plan[Number(s.getAttribute('data-na'))]; map[p.old] = s.value; if (s.value !== p.old) n += p.count; });
+      var btn = this;
+      adminConfirm_('Đổi Kế hoạch của ' + n + ' món sang giá trị chuẩn và thay danh sách chọn bằng 6 giá trị chuẩn?', 'Áp dụng', function () {
+        btn.disabled = true;
+        apiCall('nextAction.apply', { map: map }).then(function (x) {
+          showToast('Đã chuẩn hóa ' + x.items + ' món' + (x.listChanged ? ', cập nhật danh sách chọn' : '') + '.', 'success');
+          if (typeof loadInitialData === 'function') loadInitialData(true);
+          ADMIN_RENDER.nextaction();
+        }).catch(function (e) { btn.disabled = false; adminErr_(e); });
+      });
+    };
+  }).catch(adminErr_);
+};
 </script>
 
 
