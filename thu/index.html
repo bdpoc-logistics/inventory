@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Backload Warehouse — Biển Đông POC [DEV]</title>
   <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1D4477">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Backload THỬ">
+  <script>window.BL_PWA = {"env":"DEV","build":"20261218030737","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -183,6 +192,8 @@
   .top-search input { width: 100%; height: 36px; border: 1px solid var(--bd-border); border-radius: 6px; padding: 0 12px 0 36px; background: var(--bd-subtle); font-size: 13px; }
   .top-search input:focus { outline: none; background: #fff; border-color: var(--bd-steel-2); box-shadow: 0 0 0 3px rgba(29,68,119,.12); }
   .top-meta { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--bd-muted); font-size: 12px; white-space: nowrap; }
+  /* 6.10.0: điện thoại — các nút thanh trên vuốt ngang trong chính thanh, không kéo rộng cả trang (đăng xuất luôn với tới được) */
+  @media (max-width: 575.98px) { .top-meta { min-width: 0; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; } .top-meta::-webkit-scrollbar { display: none; } .top-meta > *, .top-meta .auth-user > * { flex-shrink: 0; } }
   .icon-btn { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 1px solid var(--bd-border); border-radius: 6px; background: #fff; color: var(--bd-steel); }
   .icon-btn:hover { background: var(--bd-subtle); }
   .lang-switch { display: inline-flex; border: 1px solid var(--bd-border); border-radius: 6px; overflow: hidden; }
@@ -264,7 +275,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.9.0";
+  var ENV_VERSION = "6.10.0";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -319,18 +330,31 @@
  * GĐ1 — Đăng nhập bằng tên + mật khẩu (ADR-BL-001) & gọi API.
  * - Trang này không đọc dữ liệu; mọi dữ liệu đi qua API kèm mã phiên; API kiểm tra quyền ở MỌI thao tác.
  * - Mã phiên giữ trong sessionStorage của thẻ trình duyệt: tải lại trang không phải đăng nhập lại; đóng thẻ là mất.
+ *   6.10.0 (E1): tích "Ghi nhớ trên máy này" thì giữ thêm trong localStorage — đóng app / trình duyệt vẫn còn phiên;
+ *   phiên vẫn tự hết hạn sau 6 giờ không thao tác (máy chủ) và mất ngay khi Quản trị khóa tài khoản.
  * - api.run có cùng cách gọi với lời gọi máy chủ kiểu cũ (Apps Script):
  *     api.run.withSuccessHandler(fn).withFailureHandler(fn2).tenHam(thamSo...)
  * ===================================================================== */
-var AUTH = { sid: null, me: null, ready: null, _resolve: null };
+var AUTH = { sid: null, me: null, ready: null, _resolve: null, keep: false };
 
 function authHas(perm) { return !!(AUTH.me && AUTH.me.permissions.some(function (p) { return p.key === perm; })); }
 
 function authStore_(sid) {
   AUTH.sid = sid || null;
   try { if (sid) sessionStorage.setItem('bl_sid', sid); else sessionStorage.removeItem('bl_sid'); } catch (e) { /* trình duyệt chặn lưu trữ: chỉ mất tiện ích nhớ phiên */ }
+  try { if (sid && AUTH.keep) localStorage.setItem('bl_sid_keep', sid); else localStorage.removeItem('bl_sid_keep'); } catch (e) {}
 }
-function authStored_() { try { return sessionStorage.getItem('bl_sid'); } catch (e) { return null; } }
+function authStored_() {
+  var s = null;
+  try { s = sessionStorage.getItem('bl_sid'); } catch (e) {}
+  if (!s) { try { s = localStorage.getItem('bl_sid_keep'); if (s) AUTH.keep = true; } catch (e) {} }
+  return s;
+}
+/** Mặc định ô "Ghi nhớ": theo lần chọn trước; chưa chọn bao giờ thì tích sẵn khi mở từ app đã cài. */
+function authKeepDefault_() {
+  try { var v = localStorage.getItem('bl_keep_pref'); if (v !== null) return v === '1'; } catch (e) {}
+  return typeof pwaStandalone_ === 'function' && pwaStandalone_();
+}
 
 function authPost_(action, data) {
   return fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: action, sid: AUTH.sid, data: data || {} }) })
@@ -408,6 +432,8 @@ function authShowLogin_(message) {
     '<label class="form-label small mb-1">Tên đăng nhập</label><input class="form-control mb-2" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>' +
     '<label class="form-label small mb-1">Mật khẩu</label><div class="input-group mb-1"><input class="form-control" name="password" type="password" autocomplete="current-password" required>' +
     '<button class="btn btn-outline-secondary" type="button" title="Hiện/ẩn mật khẩu" onclick="var p=this.previousElementSibling;p.type=p.type===\'password\'?\'text\':\'password\'"><i class="ti ti-eye"></i></button></div>' +
+    '<div class="form-check small mt-2"><input class="form-check-input" type="checkbox" name="keep" id="authKeep"' + (authKeepDefault_() ? ' checked' : '') + '>' +
+    '<label class="form-check-label" for="authKeep">Ghi nhớ trên máy này</label> <span class="text-muted">(máy riêng của bạn; tự thoát sau 6 giờ không dùng)</span></div>' +
     '<div class="gate-err" id="gateErr">' + authEsc_(message || '') + '</div>' +
     '<button class="btn btn-primary w-100 mt-2" type="submit">Đăng nhập</button>' +
     '<div class="small text-muted mt-3">Quên mật khẩu? Liên hệ Quản trị để được cấp mật khẩu tạm.</div>' +
@@ -418,6 +444,8 @@ function authShowLogin_(message) {
   f.onsubmit = function (e) {
     e.preventDefault();
     var u = f.elements.username.value, p = f.elements.password.value;
+    AUTH.keep = !!f.elements.keep.checked;
+    try { localStorage.setItem('bl_keep_pref', AUTH.keep ? '1' : '0'); } catch (e) {}
     authErr_(''); authBusy_(f, true);
     AUTH.sid = null;
     authPost_('login', { username: u, password: p }).then(function (r) {
@@ -485,6 +513,7 @@ function authDone_() {
   // 6.2.0: vai trò chỉ có chức năng Offshore (không xem tồn kho) → mở màn hình Offshore, không tải dữ liệu kho
   if (!authHas('VIEW') && authHas('MTN_VIEW') && typeof openOffshorePortal_ === 'function') {
     openOffshorePortal_(true);
+    if (typeof pwaRender_ === 'function') pwaRender_();
     return;
   }
   // Vai trò chưa có chức năng nào: báo rõ thay vì để màn hình trống / lỗi tải dữ liệu
@@ -498,6 +527,13 @@ function authDone_() {
   }
   authApplyUser_();
   if (AUTH._resolve) { var r = AUTH._resolve; AUTH._resolve = null; r(); }
+  // 6.10.0 (E2): trên điện thoại, Thủ kho / Công nhân vào thẳng Kiểm hàng theo MTN (nút đóng để về Tổng quan)
+  if (authPhoneCounter_() && typeof openOffshorePortal_ === 'function') { OFF.tab = 'count'; openOffshorePortal_(false); }
+  if (typeof pwaRender_ === 'function') pwaRender_();
+}
+function authPhoneCounter_() {
+  var narrow = false; try { narrow = window.matchMedia('(max-width: 767px)').matches; } catch (e) {}
+  return narrow && ['WORKER', 'STOREKEEPER'].indexOf(String(AUTH.me && AUTH.me.role || '').toUpperCase()) >= 0 && authHas('MTN_COUNT');
 }
 
 function authApplyUser_() {
@@ -634,6 +670,8 @@ var ADMIN_RENDER = {
         '<tr><td>Sao lưu gần nhất</td><td>' + (s.lastBackup ? adminFmt_(s.lastBackup) : 'chưa có') + '</td></tr>' +
         '<tr><td>Số người dùng</td><td>' + authEsc_(s.users) + '</td></tr></tbody></table>' +
         '<button class="btn btn-outline-primary" id="adminBackupBtn"><i class="ti ti-database-export"></i> Sao lưu ngay</button>' +
+        (typeof pwaOn_ === 'function' && pwaOn_() ? ' <button class="btn btn-outline-secondary" onclick="pwaPrintSheet_()"><i class="ti ti-qrcode"></i> In tờ cài app (A4)</button>'
+          : '<div class="small text-muted mt-2">Tờ cài app trên điện thoại: mở hệ thống từ link GitHub để in.</div>') +
         (s.isDev ? ' <button class="btn btn-outline-warning" id="adminAnonBtn"><i class="ti ti-mask"></i> Ẩn danh hóa dữ liệu DEV</button>' : ''));
       var anon = document.getElementById('adminAnonBtn');
       if (anon) anon.onclick = function () {
@@ -829,7 +867,7 @@ function adminTempHtml_(username, tempPassword, note) {
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
       <button class="nav-link need-PIC_MANAGE" type="button" title="Danh bạ PIC" onclick="openPicDirectory_()"><i class="ti ti-address-book"></i><span>Danh bạ PIC</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.9.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.10.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -8683,6 +8721,161 @@ function trkMyOpenMtn_(mtnNo) {
   if (TRK.data) return go();
   apiCall('track.overview', {}).then(function (d) { TRK.data = d; go(); }).catch(trkErr_);
 }
+</script>
+
+<style>
+  /* 6.10.0 Phần A — app cài từ trình duyệt (docs/decisions/6100_App_tren_dien_thoai.md) */
+  .pwa-card { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 9600; background: #fff; color: #0B2545;
+    border: 1px solid #B5D4F4; border-radius: 14px; box-shadow: 0 6px 24px rgba(11,37,69,.18); padding: 12px 14px; max-width: 460px; margin: 0 auto; font-size: 14px; }
+  .pwa-card .pwa-h { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-bottom: 6px; }
+  .pwa-card .pwa-h img { width: 36px; height: 36px; border-radius: 9px; }
+  .pwa-card ol { margin: 4px 0 8px; padding-left: 20px; line-height: 1.7; }
+  .pwa-card .pwa-k { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; border: 1px solid #CBD5E1; border-radius: 5px; padding: 0 4px; vertical-align: -5px; }
+  .pwa-card .pwa-act { display: flex; justify-content: flex-end; gap: 8px; }
+  .pwa-update { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 9700; background: #FFF8E1; color: #633806;
+    border: 1px solid #E0A800; border-radius: 10px; padding: 7px 12px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; }
+  .pwa-update button { margin-left: 8px; }
+  .pwa-install-btn { border: 1px solid #85B7EB; background: transparent; color: inherit; border-radius: 8px; padding: 3px 9px; font-size: 12px; }
+  @media (min-width: 768px) { .pwa-card { left: auto; right: 16px; bottom: 16px; width: 380px; } }
+</style>
+<script>
+/* =====================================================================
+ * 6.10.0 Phần A — App cài từ trình duyệt (PWA). Chỉ chạy trên trang GitHub (build-pages chèn window.BL_PWA);
+ * trên link Apps Script dự phòng mọi hàm ở đây không làm gì.
+ * - Đăng ký service worker (sw.js: chỉ lưu khung, không lưu dữ liệu).
+ * - Thẻ hướng dẫn cài: Android có nút "Cài ứng dụng" (khi trình duyệt cho), iPhone hướng dẫn 3 bước. "Để sau" → 7 ngày không hiện.
+ * - Dải "Đã có bản mới — Tải lại" khi bản trên GitHub mới hơn bản đang mở (không tự tải lại để không mất số đang nhập).
+ * - Tờ QR cài app (A4) cho Quản trị in dán kho.
+ * ===================================================================== */
+var PWA = { prompt: null, shownCard: false, newBuild: null };
+
+function pwaOn_() { return typeof window.BL_PWA === 'object' && window.BL_PWA !== null; }
+function pwaStandalone_() {
+  try { if (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches) return true; } catch (e) {}
+  return window.navigator.standalone === true;
+}
+function pwaIos_() { var u = navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1); }
+function pwaPhone_() {
+  try { if (window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) return true; } catch (e) {}
+  return /Android|iPhone|iPad|iPod/.test(navigator.userAgent || '');
+}
+function pwaHidden_() { try { return Number(localStorage.getItem('bl_pwa_hide') || 0) > Date.now(); } catch (e) { return false; } }
+function pwaEsc_(v) { return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+function pwaInit_() {
+  if (!pwaOn_()) return;
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {}); });
+  }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); PWA.prompt = e; pwaRender_(); });
+  window.addEventListener('appinstalled', function () { PWA.prompt = null; pwaCloseCard_(); pwaRender_(); if (typeof showToast === 'function') showToast('Đã cài ' + window.BL_PWA.name + ' lên máy.', 'success'); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') pwaCheckUpdate_(); });
+  setInterval(pwaCheckUpdate_, 10 * 60 * 1000);
+}
+
+/** Gọi sau khi đăng nhập (JS_Auth authApplyUser_ / cổng Kiểm hàng): nút Cài ở thanh trên + thẻ hướng dẫn trên điện thoại. */
+function pwaRender_() {
+  if (!pwaOn_()) return;
+  var meta = document.querySelector('.top-meta'), old = document.getElementById('pwaInstallBtn');
+  if (old) old.remove();
+  if (meta && PWA.prompt && !pwaStandalone_()) {
+    var b = document.createElement('button');
+    b.id = 'pwaInstallBtn'; b.type = 'button'; b.className = 'pwa-install-btn'; b.title = 'Cài Backload lên máy như một ứng dụng';
+    b.innerHTML = '<i class="ti ti-download"></i> Cài ứng dụng';
+    b.onclick = pwaInstall_;
+    meta.insertBefore(b, meta.firstChild);
+  }
+  if (!PWA.shownCard && !pwaStandalone_() && pwaPhone_() && !pwaHidden_() && document.body.classList.contains('auth-ok')) pwaShowCard_();
+}
+
+function pwaInstall_() {
+  if (!PWA.prompt) { pwaShowCard_(true); return; }
+  var p = PWA.prompt; PWA.prompt = null;
+  p.prompt();
+  (p.userChoice || Promise.resolve({})).then(function () { pwaCloseCard_(); pwaRender_(); });
+}
+
+/** Thẻ hướng dẫn cài. force = mở lại dù đã bấm "Để sau". */
+function pwaShowCard_(force) {
+  if (!pwaOn_() || pwaStandalone_()) return;
+  if (!force && pwaHidden_()) return;
+  PWA.shownCard = true;
+  pwaCloseCard_();
+  var name = pwaEsc_(window.BL_PWA.name), body;
+  if (PWA.prompt) {
+    body = '<div>Cài lên điện thoại để mở bằng một chạm, toàn màn hình, không phải nhớ link.</div>' +
+      '<div class="pwa-act mt-2"><button class="btn btn-sm btn-link text-secondary" onclick="pwaLater_()">Để sau</button><button class="btn btn-sm btn-primary" onclick="pwaInstall_()"><i class="ti ti-download"></i> Cài ứng dụng</button></div>';
+  } else if (pwaIos_()) {
+    body = '<ol><li>Bấm nút <span class="pwa-k"><i class="ti ti-share"></i></span> <b>Chia sẻ</b> (thanh dưới của Safari; Chrome ở góc trên)</li>' +
+      '<li>Kéo xuống, chọn <b>Thêm vào MH chính</b> <span class="pwa-k"><i class="ti ti-square-plus"></i></span></li>' +
+      '<li>Bấm <b>Thêm</b>. Biểu tượng <b>' + name + '</b> hiện trên màn hình chính</li></ol>' +
+      '<div class="pwa-act"><button class="btn btn-sm btn-outline-secondary" onclick="pwaLater_()">Để sau</button></div>';
+  } else {
+    body = '<ol><li>Bấm nút menu <span class="pwa-k"><i class="ti ti-dots-vertical"></i></span> của trình duyệt (góc trên bên phải)</li>' +
+      '<li>Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b></li>' +
+      '<li>Bấm <b>Cài đặt</b> / <b>Thêm</b>. Biểu tượng <b>' + name + '</b> hiện trên màn hình chính</li></ol>' +
+      '<div class="pwa-act"><button class="btn btn-sm btn-outline-secondary" onclick="pwaLater_()">Để sau</button></div>';
+  }
+  var el = document.createElement('div');
+  el.className = 'pwa-card'; el.id = 'pwaCard'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Cài ứng dụng');
+  el.innerHTML = '<div class="pwa-h"><img src="icon-192.png" alt=""><span>Cài ' + name + ' lên điện thoại</span>' +
+    '<button type="button" class="btn-close ms-auto" aria-label="Đóng" onclick="pwaLater_()"></button></div>' + body;
+  document.body.appendChild(el);
+}
+function pwaCloseCard_() { var c = document.getElementById('pwaCard'); if (c) c.remove(); }
+function pwaLater_() { try { localStorage.setItem('bl_pwa_hide', String(Date.now() + 7 * 86400000)); } catch (e) {} pwaCloseCard_(); }
+
+/** Có bản mới trên GitHub? (version.json do build-pages ghi; service worker không lưu file này) */
+function pwaCheckUpdate_() {
+  if (!pwaOn_() || PWA.newBuild) return;
+  fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+    if (!v || !v.build || v.build === window.BL_PWA.build) return;
+    PWA.newBuild = v.build;
+    var el = document.createElement('div');
+    el.className = 'pwa-update'; el.id = 'pwaUpdate';
+    el.innerHTML = '<i class="ti ti-refresh"></i> Đã có bản mới.<button class="btn btn-sm btn-warning py-0" onclick="pwaReload_()">Tải lại</button>' +
+      '<button class="btn btn-sm btn-link text-secondary py-0" aria-label="Để sau" onclick="this.parentNode.remove()">Để sau</button>';
+    document.body.appendChild(el);
+  }).catch(function () {});
+}
+function pwaReload_() {
+  // Kiểm đếm dở: bản nháp đã lưu trên máy (6.3.0), mở lại sẽ hỏi khôi phục
+  if (typeof cntDraftSave_ === 'function' && typeof CNT !== 'undefined' && CNT && CNT.dirty) { try { cntDraftSave_(); } catch (e) {} }
+  location.replace(location.href); // chỉ chạy trên trang GitHub (pwaOn_); trên Apps Script không dùng tải lại khung
+}
+
+/** Tờ A4 dán kho: QR tới trang + hướng dẫn cài (Quản trị → Hệ thống). */
+function pwaPrintSheet_() {
+  if (!pwaOn_()) return;
+  var url = location.origin + location.pathname.replace(/index\.html$/, '');
+  var dev = window.BL_PWA.env !== 'PROD', name = pwaEsc_(window.BL_PWA.name);
+  var qr = '';
+  try { var q = qrcode(0, 'M'); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } catch (e) { qr = '[Không tạo được QR]'; }
+  var col = dev ? '#E08A00' : '#1D4477';
+  var html = '<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Cài ' + name + '</title><style>' +
+    '@page{size:A4;margin:12mm}body{font-family:Arial,Helvetica,sans-serif;color:#0B2545;margin:0}' +
+    '.pg{border:3mm solid ' + col + ';border-radius:6mm;padding:10mm 12mm;min-height:250mm;box-sizing:border-box}' +
+    'h1{font-size:28pt;margin:0 0 2mm}.sub{font-size:13pt;color:#475569;margin:0 0 8mm}' +
+    '.qr{width:95mm;height:95mm;margin:0 auto 4mm}.qr svg{width:100%;height:100%}.url{text-align:center;font-size:10pt;color:#475569;word-break:break-all;margin-bottom:8mm}' +
+    '.cols{display:flex;gap:8mm}.col{flex:1;border:0.4mm solid #CBD5E1;border-radius:4mm;padding:5mm}.col h2{font-size:15pt;margin:0 0 3mm}.col ol{margin:0;padding-left:6mm;font-size:12pt;line-height:1.7}' +
+    '.top{display:flex;align-items:center;gap:6mm;margin-bottom:6mm}.top img{width:22mm;height:22mm;border-radius:5mm}' +
+    (dev ? '.band{background:#E08A00;color:#fff;font-weight:bold;padding:2mm 4mm;border-radius:2mm;display:inline-block;margin-bottom:4mm}' : '') +
+    '</style></head><body><div class="pg">' +
+    '<div class="top"><img src="' + location.origin + location.pathname.replace(/[^/]*$/, '') + 'icon-512.png" alt=""><div><h1>Cài app ' + name + '</h1>' +
+    '<div class="sub">Kho Backload VTB · kiểm hàng theo MTN trên điện thoại</div></div></div>' +
+    (dev ? '<div class="band">BẢN THỬ — không nhập dữ liệu thật</div>' : '') +
+    '<div class="qr">' + qr + '</div><div class="url">' + pwaEsc_(url) + '</div>' +
+    '<div class="cols"><div class="col"><h2>iPhone</h2><ol><li>Mở Camera, quét mã QR, bấm vào link</li><li>Bấm nút Chia sẻ (ô vuông có mũi tên)</li><li>Chọn <b>Thêm vào MH chính</b> → <b>Thêm</b></li><li>Mở biểu tượng ' + name + ', đăng nhập</li></ol></div>' +
+    '<div class="col"><h2>Android</h2><ol><li>Mở Camera hoặc ứng dụng quét QR, mở link bằng Chrome</li><li>Bấm <b>Cài ứng dụng</b> trên thẻ hiện ra (hoặc menu ⋮ → <b>Cài đặt ứng dụng</b>)</li><li>Bấm <b>Cài đặt</b></li><li>Mở biểu tượng ' + name + ', đăng nhập</li></ol></div></div>' +
+    '<p style="font-size:11pt;color:#475569;margin-top:8mm">Tài khoản và mật khẩu: liên hệ Quản trị / LOG Lead. Điện thoại cần vào wifi của kho.</p>' +
+    '</div><script>window.onload=function(){setTimeout(function(){window.print();},400);};<\/script></body></html>';
+  var w = null;
+  try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  if (!w) { if (typeof showToast === 'function') showToast('Trình duyệt chặn cửa sổ in. Cho phép cửa sổ bật lên rồi thử lại.', 'warning'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+pwaInit_();
 </script>
 
 
