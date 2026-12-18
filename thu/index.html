@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261218035452","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261218074727","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -3743,6 +3743,175 @@ if (typeof module !== 'undefined') module.exports = {
 </script>
 
 <script>
+// SINH TỰ ĐỘNG từ core/Offshore.js bởi tools/sync-ui-core.js — không sửa tay.
+/**
+ * Quy tắc nghiệp vụ Offshore (đợt 6.2.0, kế hoạch duyệt 18/11/2026) — logic thuần, chạy được trên Apps Script và Node.
+ * MTN: Material Man lập (tải Excel hoặc gõ tay) → gửi → bờ nhận theo MTN → khóa.
+ * Sai lệch: Offshore chỉ PHẢN HỒI (không đổi tồn kho); LOG Lead đóng hồ sơ.
+ */
+var OFFSHORE_ASSETS = ['MT1', 'PQP', 'FSO']; // 1 tài khoản materialman phụ trách cả 3 giàn (chốt 18/11)
+
+var MTN_STATUS = { DRAFT: 'Nháp', SENT: 'Đã gửi', RECEIVED: 'Bờ đã nhận', CANCELLED: 'Đã hủy' };
+
+// Phản hồi của Offshore theo loại sai lệch (MISSING/SHORT = thiếu, OVER = thừa)
+var OFFSHORE_RESPONSES = {
+  ON_RIG_NEXT:     { label: 'Còn ở giàn — gửi chuyến sau', types: ['MISSING', 'SHORT'], needNextMtn: true },
+  SENT_FULL:       { label: 'Đã gửi đủ — đề nghị bờ kiểm tra lại', types: ['MISSING', 'SHORT'] },
+  RIG_ITEM_KEEP:   { label: 'Hàng của giàn — để tại kho bờ', types: ['OVER'] },
+  SENT_BY_MISTAKE: { label: 'Gửi nhầm — đề nghị trả ra giàn', types: ['OVER'] }
+};
+
+var RETURN_TO_OFFSHORE_TYPE = 'RETURN TO OFFSHORE';
+
+function mtnEditable(status) { return status === 'DRAFT' || status === 'SENT'; }
+
+/** Kiểm tra MTN trước khi lưu. Trả về chuỗi lỗi tiếng Việt, hoặc '' nếu hợp lệ. */
+function mtnProblem(header, lines, opt) {
+  header = header || {}; opt = opt || {};
+  var no = String(header.mtnNo || '').trim();
+  if (!no) return 'Chưa có số MTN.';
+  if (no.length > 40) return 'Số MTN quá dài (tối đa 40 ký tự).';
+  if (OFFSHORE_ASSETS.indexOf(String(header.fromAsset || '')) < 0) return 'Chọn giàn gửi hàng: ' + OFFSHORE_ASSETS.join(', ') + '.';
+  if (!Array.isArray(lines) || !lines.length) return 'MTN chưa có dòng hàng nào.';
+  if (lines.length > 300) return 'MTN quá nhiều dòng (tối đa 300).';
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i] || {};
+    if (!String(l.description || '').trim()) return 'Dòng ' + (i + 1) + ': thiếu mô tả hàng.';
+    if (opt.draft && (l.qty === '' || l.qty === null || l.qty === undefined)) continue; // 6.8.0: nháp được để trống, gửi thì bắt buộc
+    var q = Number(l.qty);
+    if (!(q > 0) || !isFinite(q)) return 'Dòng ' + (i + 1) + ': số lượng phải lớn hơn 0.';
+  }
+  return '';
+}
+
+/** Kiểm tra phản hồi sai lệch. Trả về chuỗi lỗi hoặc ''. */
+function responseProblem(discType, response, nextMtn) {
+  var r = OFFSHORE_RESPONSES[response];
+  if (!r) return 'Chọn một phản hồi.';
+  if (r.types.indexOf(String(discType || '')) < 0) return 'Phản hồi này không dùng cho loại sai lệch ' + discType + '.';
+  if (r.needNextMtn && !String(nextMtn || '').trim()) return 'Ghi số MTN (hoặc chuyến) dự kiến gửi tiếp.';
+  return '';
+}
+
+// MTN đã gửi mà bờ chưa nhận: chờ từ 3 ngày trở lên → đỏ (chủ dự án chốt 20/11/2026)
+var MTN_PENDING_CRIT_DAYS = 3;
+
+/** Số ngày giữa hai ngày dạng 'yyyy-mm-dd' (chỉ lấy 10 ký tự đầu). Ngày không hợp lệ → 0. */
+function daysBetweenIso(fromIso, toIso) {
+  var p = function (s) { var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+  var a = p(fromIso), b = p(toIso);
+  if (isNaN(a) || isNaN(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+if (typeof module !== 'undefined' && typeof workingDaysAfter === 'undefined') {
+  var MtnRegLib_ = require('./MtnRegister.js'); var workingDaysAfter = MtnRegLib_.workingDaysAfter, countAlertLevel = MtnRegLib_.countAlertLevel;
+}
+
+/**
+ * Tóm tắt MTN chờ bờ nhận cho trang Tổng quan.
+ * list: MTN trạng thái SENT ({mtnId, mtnNo, fromAsset, vessel, shipDate, createdAt, lineCount, totalQty, countStatus}).
+ * 6.5.0 (chốt 03/12/2026): số ngày chờ = NGÀY LÀM VIỆC (T2–T6, bỏ ngày lễ) kể từ ngày gửi trên MTN (không có thì ngày lập).
+ * Cảnh báo chỉ cho MTN CHƯA gửi kết quả kiểm: ≥ 2 ngày làm việc vàng, > 3 ngày làm việc đỏ (quá hạn kiểm).
+ * opts: { holidays:[…], gapsOpen: số MTN bị sót chưa ghi chú (năm nay) }.
+ */
+function mtnPendingSummary(list, todayIso, opts) {
+  opts = opts && typeof opts === 'object' ? opts : {};
+  var byAsset = {};
+  var items = (list || []).filter(function (m) { return m && (!m.status || m.status === 'SENT'); }).map(function (m) {
+    var wait = workingDaysAfter(m.shipDate || m.createdAt, todayIso, opts.holidays);
+    var a = String(m.fromAsset || '');
+    byAsset[a] = (byAsset[a] || 0) + 1;
+    var counted = (m.countStatus || '') === 'SUBMITTED';
+    var lv = counted ? 'ok' : countAlertLevel(wait);
+    return { mtnId: m.mtnId, mtnNo: m.mtnNo, fromAsset: a, vessel: m.vessel || '', shipDate: m.shipDate || '',
+      lineCount: Number(m.lineCount) || 0, totalQty: Number(m.totalQty) || 0, waitDays: wait, alert: lv, late: lv === 'crit', countStatus: m.countStatus || '' };
+  });
+  items.sort(function (x, y) { return y.waitDays - x.waitDays || String(x.mtnNo).localeCompare(String(y.mtnNo)); });
+  var oldest = items.length ? items[0].waitDays : 0;
+  var late = items.filter(function (i) { return i.late; }).length;
+  return { count: items.length, late: late, oldestDays: oldest, critDays: MTN_PENDING_CRIT_DAYS, workDays: true, byAsset: byAsset,
+    gapsOpen: Number(opts.gapsOpen) || 0, level: !items.length ? 'ok' : (late ? 'crit' : 'warn'), items: items };
+}
+
+/* ---------- Kiểm hàng theo MTN trên điện thoại (6.3.0, duyệt 20/11/2026) ---------- */
+// Tình trạng khi kiểm (chủ dự án chốt 20/11). Quản trị có thể sửa ở sheet Lists, cột RECEIPT_CHECK.
+var RECEIPT_CHECKS = ['Tốt', 'Hư hỏng', 'Thiếu phụ kiện', 'Ướt, bẩn', 'Khác'];
+var RECEIPT_CHECK_OK = 'Tốt';
+var RECEIPT_CHECK_OTHER = 'Khác';
+var COUNT_STATUS = { '': 'Chưa kiểm', IN_PROGRESS: 'Đang kiểm', SUBMITTED: 'Đã kiểm' };
+var COUNT_MAX_PHOTOS = 5;
+
+function isBlankQty_(v) { return v === '' || v === null || v === undefined; }
+
+/**
+ * Kiểm một dòng kết quả kiểm. final=true khi Gửi kết quả (bắt buộc đủ). Trả chuỗi lỗi hoặc ''.
+ * line: { qty, bin, check, note, photoFileIds, desc (hàng ngoài MTN) } · checks: danh sách tình trạng hợp lệ.
+ */
+function countLineProblem(line, label, final, isExtra, checks) {
+  line = line || {}; checks = checks && checks.length ? checks : RECEIPT_CHECKS;
+  if (isExtra && !String(line.desc || '').trim()) return label + ': ghi mô tả hàng ngoài MTN.';
+  if (isBlankQty_(line.qty)) return final ? label + ': chưa nhập SL thực đếm (không có hàng thì ghi 0).' : '';
+  var q = Number(line.qty);
+  if (!isFinite(q) || q < 0) return label + ': SL thực đếm phải là số ≥ 0.';
+  if (isExtra && !(q > 0)) return label + ': hàng ngoài MTN phải có SL > 0.';
+  // Lưu tạm: BIN, tình trạng, ghi chú điền sau được (công nhân đếm trước, xếp kệ rồi mới ghi BIN — chốt 20/11/2026).
+  // Gửi kết quả kiểm: bắt buộc đủ.
+  if (q > 0 && final && !String(line.bin || '').trim()) return label + ': có hàng thì phải ghi BIN.';
+  if (q > 0 && final && !String(line.check || '').trim()) return label + ': chọn tình trạng hàng.';
+  if (line.check && checks.indexOf(line.check) < 0) return label + ': tình trạng "' + line.check + '" không có trong danh sách.';
+  if (final && line.check === RECEIPT_CHECK_OTHER && !String(line.note || '').trim()) return label + ': chọn "' + RECEIPT_CHECK_OTHER + '" thì phải ghi chú.';
+  if ((line.photoFileIds || []).length > COUNT_MAX_PHOTOS) return label + ': tối đa ' + COUNT_MAX_PHOTOS + ' ảnh.';
+  return '';
+}
+
+/** Kiểm cả lượt kiểm. mtnLineNos: số dòng của MTN. lines: [{lineNo,...}], extras: [...]. */
+function countProblem(mtnLineNos, lines, extras, final, checks) {
+  lines = lines || []; extras = extras || [];
+  var seen = {};
+  for (var i = 0; i < lines.length; i++) {
+    var no = Number(lines[i].lineNo);
+    if (mtnLineNos.indexOf(no) < 0) return 'Dòng ' + lines[i].lineNo + ' không có trong MTN.';
+    if (seen[no]) return 'Dòng ' + no + ' bị lặp.';
+    seen[no] = 1;
+    var p = countLineProblem(lines[i], 'Dòng ' + no, final, false, checks);
+    if (p) return p;
+  }
+  if (final) {
+    var miss = mtnLineNos.filter(function (n) { return !seen[n]; });
+    if (miss.length) return 'Còn ' + miss.length + ' dòng chưa kiểm (dòng ' + miss.slice(0, 5).join(', ') + (miss.length > 5 ? '…' : '') + ').';
+  }
+  if (extras.length > 50) return 'Tối đa 50 dòng hàng ngoài MTN.';
+  for (var j = 0; j < extras.length; j++) {
+    var e = countLineProblem(extras[j], 'Hàng ngoài MTN ' + (j + 1), final, true, checks);
+    if (e) return e;
+  }
+  return '';
+}
+
+/**
+ * LOG chốt khác số công nhân thì phải có lý do. count: {qty, bin} · row: {qty, binLocation, countChangeReason}.
+ * Trả chuỗi lỗi hoặc ''.
+ */
+function receiveVsCountProblem(count, row, label) {
+  if (!count) return '';
+  var cq = Number(count.qty), rq = Number(row.qty);
+  var cb = String(count.bin || '').trim().toUpperCase(), rb = String(row.binLocation || row.bin || '').trim().toUpperCase();
+  var differs = (isFinite(cq) && cq !== rq) || (cq > 0 && cb !== rb);
+  if (differs && !String(row.countChangeReason || '').trim()) return label + ': khác số công nhân kiểm (SL ' + cq + (cb ? ', BIN ' + cb : '') + ') nên phải ghi lý do.';
+  return '';
+}
+
+if (typeof module !== 'undefined') module.exports = {
+  RECEIPT_CHECKS: RECEIPT_CHECKS, COUNT_STATUS: COUNT_STATUS, countLineProblem: countLineProblem, countProblem: countProblem, receiveVsCountProblem: receiveVsCountProblem,
+  OFFSHORE_ASSETS: OFFSHORE_ASSETS, MTN_STATUS: MTN_STATUS, OFFSHORE_RESPONSES: OFFSHORE_RESPONSES,
+  RETURN_TO_OFFSHORE_TYPE: RETURN_TO_OFFSHORE_TYPE, mtnEditable: mtnEditable, mtnProblem: mtnProblem, responseProblem: responseProblem,
+  MTN_PENDING_CRIT_DAYS: MTN_PENDING_CRIT_DAYS, daysBetweenIso: daysBetweenIso, mtnPendingSummary: mtnPendingSummary
+};
+
+</script>
+
+<script>
 // =========================================================================
 // Bộ đọc file Excel MTN (6.2.0): tách nguyên vẹn từ tab Nhập kho (V5.6) để
 // tab Nhập kho (bờ) và màn hình Offshore (Material Man) dùng chung một cách đọc.
@@ -4587,7 +4756,48 @@ document.addEventListener('input', function (e) { if (e.target && e.target.match
   .cnt-ph { position: relative; display: inline-block; } .cnt-ph img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #E5E7EB; }
   .cnt-ph button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 10px; border: 0; background: #DC2626; color: #fff; font-size: 13px; line-height: 20px; padding: 0; }
   .cnt-actions { position: sticky; bottom: 0; background: #F5F7FA; padding: 10px 0; display: flex; gap: 8px; border-top: 1px solid #E5E7EB; }
-  .cnt-actions .btn { flex: 1; }
+  .cnt-actions .btn { flex: 1; } .cnt-actions #cntBtnSubmit { flex: 1.6; }
+  /* 6.10.0: tiến độ theo mục, thanh 4 bước, nút Gửi khóa, chế độ từng mục / danh sách / bảng */
+  .cnt-prog { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 14px 10px; margin-bottom: 10px; }
+  .cnt-steps { display: flex; align-items: flex-start; }
+  .cnt-step { flex: 1; text-align: center; position: relative; font-size: 12px; color: #6B7280; line-height: 1.25; }
+  .cnt-step:not(:last-child)::after { content: ''; position: absolute; top: 13px; left: calc(50% + 14px); right: calc(-50% + 14px); height: 2px; background: #D1D5DB; }
+  .cnt-step.ok:not(:last-child)::after { background: #16A34A; }
+  .cnt-step .d { width: 28px; height: 28px; border-radius: 50%; margin: 0 auto 4px; display: flex; align-items: center; justify-content: center; border: 2px solid #D1D5DB; background: #fff; font-weight: 700; font-size: 13px; }
+  .cnt-step.ok .d { background: #16A34A; border-color: #16A34A; color: #fff; }
+  .cnt-step.now .d { border-color: #D97706; background: #FEF3C7; color: #92400E; }
+  .cnt-step.now { color: #111827; font-weight: 700; }
+  .cnt-step .l span { display: block; font-weight: 400; color: #6B7280; }
+  .cnt-bar { height: 8px; background: #E5E7EB; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
+  .cnt-bar i { display: block; height: 100%; background: #16A34A; transition: width .25s; }
+  .cnt-chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+  .cnt-chips span { padding: 2px 8px; border-radius: 10px; font-weight: 600; }
+  .cnt-chips .c-todo { background: #FEF3C7; color: #92400E; } .cnt-chips .c-ok { background: #DCFCE7; color: #166534; }
+  .cnt-chips .c-diff { background: #FEE2E2; color: #991B1B; } .cnt-chips .c-x { background: #DBEAFE; color: #1E40AF; }
+  .cnt-actions .cnt-locked { background: #E5E7EB; color: #4B5563; border: 1px solid #D1D5DB; }
+  .cnt-why { font-size: 13px; margin: -4px 0 8px; } .cnt-why .todo { color: #92400E; } .cnt-why .ok { color: #166534; }
+  .cnt-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; margin: 4px 0 8px; }
+  .cnt-dots button { width: 18px; height: 18px; border: 0; background: none; padding: 0; position: relative; }
+  .cnt-dots button::after { content: ''; position: absolute; left: 5px; top: 5px; width: 8px; height: 8px; border-radius: 50%; background: #D1D5DB; }
+  .cnt-dots button.ok::after { background: #16A34A; } .cnt-dots button.part::after { background: #E0A800; }
+  .cnt-dots button.now::after { background: #D97706; left: 3px; top: 3px; width: 12px; height: 12px; box-shadow: 0 0 0 2px #FEF3C7; }
+  .cnt-nav { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  #cntSwipe.in-r { animation: cntInR .2s ease-out; } #cntSwipe.in-l { animation: cntInL .2s ease-out; }
+  @keyframes cntInR { from { transform: translateX(40px); opacity: .3; } to { transform: none; opacity: 1; } }
+  @keyframes cntInL { from { transform: translateX(-40px); opacity: .3; } to { transform: none; opacity: 1; } }
+  .cnt-listbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .cnt-row { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: #fff; border: 1px solid #E5E7EB; border-left: 4px solid #16A34A; border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 14px; }
+  .cnt-row.cnt-diff { border-left-color: #DC2626; } .cnt-row.cnt-extra { border-left-color: #2563EB; }
+  .cnt-row .ti { color: #16A34A; } .cnt-row .d { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cnt-row .v { color: #374151; white-space: nowrap; font-weight: 600; }
+  .off-wrap:has(.cnt-table) { max-width: 1320px; } /* bảng kiểm trên máy tính: đủ chỗ cho Ghi chú / Ảnh */
+  .cnt-tablewrap { background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; margin-bottom: 10px; }
+  .cnt-table { margin: 0; font-size: 13px; } .cnt-table th { font-size: 12px; color: #6B7280; font-weight: 600; white-space: nowrap; }
+  .cnt-table td:first-child { border-left: 4px solid transparent; }
+  .cnt-table tr.cnt-ok td:first-child { border-left-color: #16A34A; } .cnt-table tr.cnt-diff td:first-child { border-left-color: #DC2626; }
+  .cnt-table tr.cnt-nobin td { background: #FFFBEB; } .cnt-table tr.cnt-nobin td:first-child { border-left-color: #E0A800; }
+  .cnt-table .c-desc { min-width: 200px; } .cnt-table .c-desc .m { font-size: 12px; color: #6B7280; }
+  .cnt-table .c-qty { width: 80px; } .cnt-table .c-bin { width: 90px; } .cnt-table .c-check { width: 150px; } .cnt-table .c-note { min-width: 120px; }
+  .cnt-table .c-ph .cnt-ph img { width: 32px; height: 32px; } .cnt-table .c-st { color: #16A34A; font-size: 18px; width: 28px; }
   .inb-cnt { font-size: 12px; color: #166534; } .inb-cnt.diff { color: #B42318; }
 </style>
 
@@ -4861,7 +5071,7 @@ function cntPhotosHtml_(photos, ref) {
 function cntLineCard_(ml) {
   var s = CNT.lines[ml.lineNo], ref = 'L' + ml.lineNo, ro = CNT.ro;
   var dis = ro ? ' disabled' : '';
-  return '<div class="off-card cnt-card ' + cntCardCls_(s, ml.qty, false) + '" data-ref="' + ref + '">' +
+  return '<div class="off-card cnt-card cnt-item ' + cntCls_(ref) + '" data-ref="' + ref + '">' +
     '<div class="d-flex justify-content-between gap-2"><div><span class="badge bg-secondary">' + ml.lineNo + '</span> <b>' + offE_(ml.description) + '</b>' +
     '<div class="m">' + [ml.itemCode && ml.itemCode !== 'NA' ? 'Code ' + offE_(ml.itemCode) : '', ml.pnTag ? 'P/N ' + offE_(ml.pnTag) : '', ml.serialNo ? 'S/N ' + offE_(ml.serialNo) : ''].filter(Boolean).join(' · ') + '</div></div>' +
     '<div class="text-end text-nowrap"><div class="m">SL MTN</div><b>' + ml.qty + ' ' + offE_(ml.unit) + '</b></div></div>' +
@@ -4878,7 +5088,7 @@ function cntLineCard_(ml) {
 
 function cntExtraCard_(x, i) {
   var ref = 'X' + i, ro = CNT.ro, dis = ro ? ' disabled' : '';
-  return '<div class="off-card cnt-card ' + cntCardCls_(x, 0, true) + '" data-ref="' + ref + '"><div class="d-flex justify-content-between"><b>Hàng ngoài MTN ' + (i + 1) + '</b>' +
+  return '<div class="off-card cnt-card cnt-item ' + cntCls_(ref) + '" data-ref="' + ref + '"><div class="d-flex justify-content-between"><b>Hàng ngoài MTN ' + (i + 1) + '</b>' +
     (ro ? '' : '<button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="cntDelExtra_(' + i + ')">Bỏ dòng</button>') + '</div>' +
     '<div class="row g-2 mt-1">' +
     '<div class="col-12 col-sm-5"><label class="form-label small mb-0">Mô tả hàng *</label><input class="form-control" data-ref="' + ref + '" data-k="desc" value="' + offE_(x.desc) + '"' + dis + '></div>' +
@@ -4894,22 +5104,229 @@ function cntExtraCard_(x, i) {
 
 function cntState_(ref) { return ref.charAt(0) === 'L' ? CNT.lines[Number(ref.slice(1))] : CNT.extras[Number(ref.slice(1))]; }
 
-/** Màu viền: vàng = đã đếm có hàng nhưng CHƯA có BIN (lưu tạm được, gửi thì chưa); đỏ = lệch SL MTN; xanh = khớp. */
-function cntNoBin_(s) { return s.qty !== '' && Number(s.qty) > 0 && !String(s.bin || '').trim(); }
-function cntCardCls_(s, mtnQty, isExtra) {
-  if (cntNoBin_(s)) return 'cnt-nobin';
-  if (isExtra) return 'cnt-extra';
+/* =====================================================================
+ * 6.10.0 — Kiểm hàng theo "mục" (chủ dự án duyệt 18/12/2026):
+ * · Một mục HOÀN THÀNH khi đủ điều kiện gửi (SL thực đếm, BIN nếu có hàng, tình trạng…) — dùng đúng countLineProblem của máy chủ.
+ * · Thanh 4 bước: Nhận MTN → Kiểm từng mục (X/N) → Gửi kết quả → LOG nhập kho.
+ * · Nút Gửi khóa (vẫn bấm được) khi còn mục chưa xong: bấm thì nhảy tới mục chưa xong đầu tiên.
+ * · Điện thoại: chế độ từng mục (vuốt / Trước / Tiếp) hoặc Danh sách (mục xong gập một dòng). Máy tính: dạng bảng.
+ * · KHÔNG điền sẵn SL từ MTN (đếm mù); nút "Đúng / Đủ" điền SL cho từng mục khi người kiểm xác nhận.
+ * ===================================================================== */
+function cntPhone_() { return window.matchMedia ? window.matchMedia('(max-width: 767.98px)').matches : window.innerWidth < 768; }
+function cntRefs_() {
+  return CNT.view.mtn.lines.map(function (l) { return 'L' + l.lineNo; }).concat(CNT.extras.map(function (x, i) { return 'X' + i; }));
+}
+function cntMl_(ref) {
+  if (ref.charAt(0) !== 'L') return null;
+  var no = Number(ref.slice(1));
+  return CNT.view.mtn.lines.filter(function (l) { return Number(l.lineNo) === no; })[0] || null;
+}
+function cntRefLabel_(ref) { return ref.charAt(0) === 'L' ? 'Dòng ' + ref.slice(1) : 'Hàng ngoài MTN ' + (Number(ref.slice(1)) + 1); }
+/** Lý do mục chưa xong ('' = đã xong). */
+function cntWhy_(ref) {
+  var s = cntState_(ref); if (!s) return '';
+  var line = { qty: s.qty, bin: s.bin, check: s.check, note: s.note, desc: s.desc, photoFileIds: (s.photos || []).map(function (p) { return p.fileId; }) };
+  var w = countLineProblem(line, '', true, ref.charAt(0) === 'X', CNT.view.checks).replace(/^:\s*/, '');
+  return w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+}
+function cntDone_(ref) { return !cntWhy_(ref); }
+function cntProg_() {
+  var refs = cntRefs_(), done = 0, diff = 0, first = '';
+  refs.forEach(function (r) {
+    if (cntDone_(r)) done++; else if (!first) first = r;
+    var ml = cntMl_(r), s = cntState_(r);
+    if (ml && s.qty !== '' && Number(s.qty) !== Number(ml.qty)) diff++;
+  });
+  return { refs: refs, total: refs.length, done: done, todo: refs.length - done, first: first, diff: diff };
+}
+/** Màu: vàng = đã nhập nhưng chưa xong; đỏ = lệch SL MTN; xanh = khớp; xanh dương = hàng ngoài MTN. */
+function cntCls_(ref) {
+  var s = cntState_(ref), ml = cntMl_(ref);
+  if (s.qty !== '' && !cntDone_(ref)) return 'cnt-nobin';
+  if (!ml) return 'cnt-extra';
   if (s.qty === '') return '';
-  return Number(s.qty) !== Number(mtnQty) ? 'cnt-diff' : 'cnt-ok';
+  return Number(s.qty) !== Number(ml.qty) ? 'cnt-diff' : 'cnt-ok';
+}
+function cntCodes_(ml) {
+  return [ml.itemCode && ml.itemCode !== 'NA' ? 'Code ' + offE_(ml.itemCode) : '', ml.pnTag ? 'P/N ' + offE_(ml.pnTag) : '', ml.serialNo ? 'S/N ' + offE_(ml.serialNo) : ''].filter(Boolean).join(' · ');
 }
 
-function cntSummary_() {
-  var ml = CNT.view.mtn.lines, done = 0, diff = 0;
-  ml.forEach(function (l) { var s = CNT.lines[l.lineNo]; if (s.qty !== '') { done++; if (Number(s.qty) !== Number(l.qty)) diff++; } });
-  var noBin = ml.filter(function (l) { return cntNoBin_(CNT.lines[l.lineNo]); }).length + CNT.extras.filter(cntNoBin_).length;
-  return 'Đã đếm <b>' + done + '/' + ml.length + '</b> dòng' + (diff ? ' · <span class="off-short">' + diff + ' dòng lệch SL MTN</span>' : '') +
-    (CNT.extras.length ? ' · <span class="off-over">' + CNT.extras.length + ' hàng ngoài MTN</span>' : '') +
-    (noBin ? ' · <span class="cnt-nobin-txt">' + noBin + ' dòng chưa có BIN</span>' : '');
+function cntStepsHtml_(p) {
+  var v = CNT.view, m = v.mtn, sub = v.status === 'SUBMITTED', rec = m.status === 'RECEIVED';
+  var st = [['Nhận MTN', m.shipDate ? offDate_(m.shipDate) : '', true],
+    ['Kiểm từng mục', p.done + '/' + p.total, sub || rec || p.todo === 0],
+    ['Gửi kết quả', sub && v.countAt ? offDate_(v.countAt) : '', sub || rec],
+    ['LOG nhập kho', '', rec]];
+  var cur = -1;
+  for (var i = 0; i < st.length; i++) if (!st[i][2]) { cur = i; break; }
+  return '<div class="cnt-steps">' + st.map(function (x, k) {
+    return '<div class="cnt-step ' + (x[2] ? 'ok' : (k === cur ? 'now' : '')) + '"><div class="d">' + (x[2] ? '<i class="ti ti-check"></i>' : (k + 1)) + '</div>' +
+      '<div class="l">' + x[0] + (x[1] ? '<span>' + x[1] + '</span>' : '') + '</div></div>';
+  }).join('') + '</div>';
+}
+function cntProgHtml_(p) {
+  var pct = p.total ? Math.round(p.done * 100 / p.total) : 0, one = CNT.mode === 'one' && CNT.cur;
+  var chips = [];
+  if (!CNT.ro) chips.push(p.todo ? '<span class="c-todo">' + p.todo + ' mục chưa xong</span>' : '<span class="c-ok">Đủ ' + p.total + ' mục — bấm "Gửi kết quả kiểm"</span>');
+  if (p.diff) chips.push('<span class="c-diff">' + p.diff + ' mục lệch SL MTN</span>');
+  if (CNT.extras.length) chips.push('<span class="c-x">' + CNT.extras.length + ' hàng ngoài MTN</span>');
+  return cntStepsHtml_(p) +
+    '<div class="d-flex justify-content-between align-items-end mt-2"><span>Hoàn thành <b>' + p.done + '/' + p.total + '</b> mục</span>' +
+    (one ? '<span class="small text-muted">Mục ' + (p.refs.indexOf(CNT.cur) + 1) + '/' + p.total + '</span>' : '') + '</div>' +
+    '<div class="cnt-bar"><i style="width:' + pct + '%"></i></div>' +
+    (chips.length ? '<div class="cnt-chips">' + chips.join('') + '</div>' : '');
+}
+function cntActionsHtml_(p) {
+  var send = p.todo
+    ? '<button type="button" class="btn cnt-locked" id="cntBtnSubmit" onclick="cntGoTodo_()"><i class="ti ti-lock"></i> ' + (cntPhone_() ? 'Còn ' + p.todo + ' mục' : 'Gửi kết quả kiểm · còn ' + p.todo + ' mục chưa xong') + '</button>'
+    : '<button type="button" class="btn btn-success fw-bold" id="cntBtnSubmit" onclick="cntSave_(true)"><i class="ti ti-send"></i> Gửi kết quả kiểm</button>';
+  return '<button type="button" class="btn btn-outline-primary" id="cntBtnSave" onclick="cntSave_(false)"><i class="ti ti-device-floppy"></i> Lưu tạm</button>' + send;
+}
+function cntDotsHtml_(p) {
+  if (p.total > 40) return '';
+  return '<div class="cnt-dots">' + p.refs.map(function (r) {
+    var c = r === CNT.cur ? 'now' : (cntDone_(r) ? 'ok' : (cntState_(r).qty !== '' ? 'part' : ''));
+    return '<button type="button" class="' + c + '" aria-label="' + cntRefLabel_(r) + '" onclick="cntGo_(\'' + r + '\')"></button>';
+  }).join('') + '</div>';
+}
+function cntCardHtml_(ref) {
+  if (ref.charAt(0) === 'L') return cntLineCard_(cntMl_(ref));
+  var i = Number(ref.slice(1)); return cntExtraCard_(CNT.extras[i], i);
+}
+/** Mục đã xong trong chế độ Danh sách: gập thành một dòng, bấm để mở. */
+function cntRowHtml_(ref) {
+  var s = cntState_(ref), ml = cntMl_(ref);
+  return '<button type="button" class="cnt-row cnt-item ' + cntCls_(ref) + '" data-ref="' + ref + '" onclick="cntGo_(\'' + ref + '\')">' +
+    '<i class="ti ti-circle-check"></i><span class="d">' + (ml ? ml.lineNo + ' · ' + offE_(ml.description) : 'Ngoài MTN · ' + offE_(s.desc)) + '</span>' +
+    '<span class="v">' + offE_(s.qty) + ' ' + offE_(ml ? ml.unit : s.unit) + (s.bin ? ' · ' + offE_(s.bin) : '') + '</span></button>';
+}
+function cntTableHtml_() {
+  var ro = CNT.ro, dis = ro ? ' disabled' : '';
+  var rows = CNT.view.mtn.lines.map(function (ml) {
+    var r = 'L' + ml.lineNo, s = CNT.lines[ml.lineNo];
+    return '<tr class="cnt-item ' + cntCls_(r) + '" data-ref="' + r + '"><td class="text-muted">' + ml.lineNo + '</td>' +
+      '<td class="c-desc"><b>' + offE_(ml.description) + '</b><div class="m">' + cntCodes_(ml) + '</div></td>' +
+      '<td class="text-end text-nowrap">' + ml.qty + ' ' + offE_(ml.unit) + '</td>' +
+      '<td>' + (ro ? '' : '<button type="button" class="btn btn-outline-success btn-sm text-nowrap" title="Đúng / Đủ: điền SL bằng SL MTN" onclick="cntOk_(' + ml.lineNo + ',' + Number(ml.qty) + ')"><i class="ti ti-check"></i> Đủ</button>') + '</td>' +
+      '<td><input type="number" min="0" inputmode="decimal" class="form-control form-control-sm c-qty" data-ref="' + r + '" data-k="qty" value="' + offE_(s.qty) + '"' + dis + '></td>' +
+      '<td><input class="form-control form-control-sm text-uppercase c-bin" data-ref="' + r + '" data-k="bin" value="' + offE_(s.bin) + '"' + dis + '></td>' +
+      '<td><select class="form-select form-select-sm c-check" data-ref="' + r + '" data-k="check"' + dis + '>' + cntChecksOptions_(s.check) + '</select></td>' +
+      '<td><input class="form-control form-control-sm c-note" data-ref="' + r + '" data-k="note" value="' + offE_(s.note) + '"' + dis + '></td>' +
+      '<td class="text-nowrap c-ph">' + cntPhotosHtml_(s.photos, r) +
+      (ro ? '' : '<label class="btn btn-outline-secondary btn-sm mb-0" title="Chụp / chọn ảnh"><i class="ti ti-camera"></i><input type="file" accept="image/*" capture="environment" class="d-none" onchange="cntAddPhoto_(this,\'' + r + '\')"></label>') + '</td>' +
+      '<td class="c-st">' + (cntDone_(r) ? '<i class="ti ti-circle-check" title="Đã xong"></i>' : '') + '</td></tr>';
+  }).join('');
+  return '<div class="table-responsive cnt-tablewrap"><table class="table table-sm align-middle cnt-table"><thead><tr><th>#</th><th>Mô tả</th><th class="text-end">SL MTN</th><th></th><th>SL đếm</th><th>BIN</th><th>Tình trạng</th><th>Ghi chú</th><th>Ảnh</th><th></th></tr></thead><tbody>' +
+    rows + '</tbody></table></div>' + CNT.extras.map(cntExtraCard_).join('');
+}
+
+/** Vẽ phần mục (theo chế độ), thanh tiến độ và nút. */
+function cntRenderItems_() {
+  var box = document.getElementById('cntItems'); if (!box || !CNT) return;
+  var phone = cntPhone_();
+  if (!CNT.mode || (CNT.mode === 'table') === phone) CNT.mode = phone ? (CNT.ro ? 'list' : 'one') : 'table';
+  var p = cntProg_();
+  var addX = CNT.ro ? '' : '<button type="button" class="btn btn-outline-primary btn-sm mb-3" onclick="cntAddExtra_()"><i class="ti ti-plus"></i> Thêm hàng ngoài MTN</button>';
+  if (CNT.mode === 'one') {
+    if (p.refs.indexOf(CNT.cur) < 0) CNT.cur = p.first || p.refs[0];
+    var i = p.refs.indexOf(CNT.cur);
+    box.innerHTML = '<div id="cntSwipe">' + cntCardHtml_(CNT.cur) + '</div>' +
+      '<div class="cnt-why" id="cntWhy"></div><div id="cntDots">' + cntDotsHtml_(p) + '</div>' +
+      '<div class="cnt-nav"><button type="button" class="btn btn-outline-secondary" onclick="cntStep_(-1)"' + (i <= 0 ? ' disabled' : '') + '><i class="ti ti-chevron-left"></i> Trước</button>' +
+      '<button type="button" class="btn btn-outline-secondary" onclick="cntSetMode_(\'list\')"><i class="ti ti-list"></i> Danh sách</button>' +
+      '<button type="button" class="btn btn-outline-primary" onclick="cntStep_(1)">Tiếp <i class="ti ti-chevron-right"></i></button></div>' +
+      '<div class="small text-muted text-center mb-2">Vuốt trái / phải trên thẻ để chuyển mục. "Tiếp" nhảy tới mục chưa xong.</div>' + addX;
+    cntWhyUpdate_();
+    cntBindSwipe_();
+  } else if (CNT.mode === 'table') {
+    box.innerHTML = cntTableHtml_() + addX;
+  } else {
+    box.innerHTML = '<div class="cnt-listbar"><span class="small text-muted me-auto">Mục đã xong gập lại — bấm để mở.</span>' +
+      '<button type="button" class="btn btn-sm btn-outline-primary" onclick="cntSetMode_(\'one\')"><i class="ti ti-cards"></i> Kiểm từng mục</button></div>' +
+      p.refs.map(function (r) { return cntDone_(r) ? cntRowHtml_(r) : cntCardHtml_(r); }).join('') + addX;
+  }
+  document.getElementById('cntProg').innerHTML = cntProgHtml_(p);
+  var act = document.getElementById('cntActions'); if (act) act.innerHTML = cntActionsHtml_(p);
+}
+function cntSetMode_(mode) { CNT.mode = mode; if (mode === 'one') CNT.cur = CNT.cur || cntProg_().first; cntRenderItems_(); cntScrollTop_(); }
+function cntScrollTop_() {
+  var portal = document.getElementById('offshorePortal'), el = document.getElementById('cntProg');
+  if (portal && el) portal.scrollTop += el.getBoundingClientRect().top - 64;
+}
+function cntGo_(ref, dir) {
+  CNT.cur = ref; if (CNT.mode !== 'table') CNT.mode = 'one';
+  cntRenderItems_();
+  var sw = document.getElementById('cntSwipe'); if (sw && dir) sw.className = dir > 0 ? 'in-r' : 'in-l';
+  cntScrollTop_();
+}
+/** Trước: mục liền trước. Tiếp: mục CHƯA XONG kế tiếp (bản chỉ xem: mục liền sau). */
+function cntStep_(dir) {
+  var refs = cntRefs_(), i = refs.indexOf(CNT.cur), nx = null;
+  if (dir < 0) nx = i > 0 ? refs[i - 1] : null;
+  else if (CNT.ro) nx = i < refs.length - 1 ? refs[i + 1] : null;
+  else {
+    for (var k = 1; k < refs.length; k++) { var r = refs[(i + k) % refs.length]; if (!cntDone_(r)) { nx = r; break; } }
+    if (!nx) {
+      if (cntDone_(CNT.cur)) offMsg_('Đã đủ ' + refs.length + ' mục. Bấm "Gửi kết quả kiểm" ở dưới.', 'success');
+      else cntFocus_(CNT.cur);
+      return;
+    }
+  }
+  if (nx) cntGo_(nx, dir);
+}
+function cntWhyUpdate_() {
+  var el = document.getElementById('cntWhy'); if (!el) return;
+  if (CNT.ro || !CNT.cur) { el.innerHTML = ''; return; }
+  var w = cntWhy_(CNT.cur);
+  el.innerHTML = w ? '<span class="todo"><i class="ti ti-info-circle"></i> Chưa xong: ' + offE_(w) + '</span>' : '<span class="ok"><i class="ti ti-circle-check"></i> Mục này đã xong</span>';
+}
+/** Đưa tới ô còn thiếu của một mục. */
+function cntFocus_(ref) {
+  var el = document.querySelector('.cnt-item[data-ref="' + ref + '"]'); if (!el) return;
+  if (CNT.mode !== 'one') el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  var s = cntState_(ref);
+  var k = ref.charAt(0) === 'X' && !String(s.desc || '').trim() ? 'desc' : (s.qty === '' ? 'qty' : (!String(s.bin || '').trim() ? 'bin' : (!s.check ? 'check' : 'note')));
+  var f = el.querySelector('[data-k="' + k + '"]');
+  if (f && !f.disabled) setTimeout(function () { try { f.focus({ preventScroll: CNT.mode !== 'one' }); } catch (e) {} }, 350);
+}
+/** Bấm nút Gửi đang khóa: báo còn bao nhiêu mục và đưa tới mục chưa xong đầu tiên. */
+function cntGoTodo_() {
+  var p = cntProg_(); if (!p.first) return;
+  offMsg_('Còn ' + p.todo + ' mục chưa xong. ' + cntRefLabel_(p.first) + ': ' + cntWhy_(p.first), 'warning');
+  if (CNT.mode === 'one') cntGo_(p.first, 0);
+  else if (CNT.mode === 'table') cntRenderItems_();
+  cntFocus_(p.first);
+}
+/** Vuốt ngang trên thẻ (bỏ qua khi chạm vào ô nhập, chạm sát mép để khỏi lẫn cử chỉ quay lại của iPhone). */
+function cntBindSwipe_() {
+  var el = document.getElementById('cntSwipe'); if (!el) return;
+  var x0 = null, y0 = 0;
+  el.addEventListener('touchstart', function (e) {
+    var t = e.touches[0], tag = String(e.target.tagName || '').toLowerCase();
+    if (e.touches.length > 1 || tag === 'input' || tag === 'select' || tag === 'textarea' || t.clientX < 30 || t.clientX > window.innerWidth - 30) { x0 = null; return; }
+    x0 = t.clientX; y0 = t.clientY;
+  }, { passive: true });
+  el.addEventListener('touchend', function (e) {
+    if (x0 === null) return;
+    var t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) cntStep_(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+/** Sau mỗi lần gõ: cập nhật tiến độ, nút, màu mục, chấm — không vẽ lại ô đang gõ. */
+function cntRefresh_(ref) {
+  var p = cntProg_();
+  document.getElementById('cntProg').innerHTML = cntProgHtml_(p);
+  var act = document.getElementById('cntActions'); if (act) act.innerHTML = cntActionsHtml_(p);
+  document.querySelectorAll('.cnt-item[data-ref="' + ref + '"]').forEach(function (el) {
+    ['cnt-ok', 'cnt-diff', 'cnt-nobin', 'cnt-extra'].forEach(function (c) { el.classList.remove(c); });
+    var c = cntCls_(ref); if (c) el.classList.add(c);
+    var st = el.querySelector('.c-st'); if (st) st.innerHTML = cntDone_(ref) ? '<i class="ti ti-circle-check" title="Đã xong"></i>' : '';
+  });
+  var dots = document.getElementById('cntDots'); if (dots) dots.innerHTML = cntDotsHtml_(p);
+  cntWhyUpdate_();
+}
+if (window.matchMedia) {
+  try { window.matchMedia('(max-width: 767.98px)').addEventListener('change', function () { if (CNT && document.getElementById('cntItems')) cntRenderItems_(); }); } catch (e) {}
 }
 
 function offRenderCount_(draft) {
@@ -4927,12 +5344,9 @@ function offRenderCount_(draft) {
     notes += '<div class="d-flex gap-2 mb-2"><input class="form-control form-control-sm" id="cntReopenReason" placeholder="Lý do trả lại để kiểm lại"><button class="btn btn-sm btn-outline-warning text-nowrap" onclick="cntReopen_()">Trả lại để kiểm lại</button></div>';
   }
   document.getElementById('offBody').innerHTML = head + notes +
-    '<div class="small mb-2" id="cntSummary">' + cntSummary_() + '</div>' +
-    m.lines.map(cntLineCard_).join('') +
-    '<div id="cntExtras">' + CNT.extras.map(cntExtraCard_).join('') + '</div>' +
-    (CNT.ro ? '' : '<button type="button" class="btn btn-outline-primary btn-sm mb-3" onclick="cntAddExtra_()"><i class="ti ti-plus"></i> Thêm hàng ngoài MTN</button>' +
-      '<div class="cnt-actions"><button class="btn btn-outline-primary" id="cntBtnSave" onclick="cntSave_(false)"><i class="ti ti-device-floppy"></i> Lưu tạm</button>' +
-      '<button class="btn btn-success fw-bold" id="cntBtnSubmit" onclick="cntSave_(true)"><i class="ti ti-send"></i> Gửi kết quả kiểm</button></div>');
+    '<div class="cnt-prog" id="cntProg"></div><div id="cntItems"></div>' +
+    (CNT.ro ? '' : '<div class="cnt-actions" id="cntActions"></div>');
+  cntRenderItems_();
   if (!CNT.ro) {
     var body = document.getElementById('offBody');
     body.oninput = body.onchange = function (e) {
@@ -4941,12 +5355,7 @@ function offRenderCount_(draft) {
       var s = cntState_(ref); if (!s) return;
       s[k] = (k === 'bin' || k === 'unit') ? el.value.toUpperCase().replace(/\s+/g, '') : (k === 'qty' ? (el.value === '' ? '' : Number(el.value)) : el.value);
       cntDraftSave_();
-      document.getElementById('cntSummary').innerHTML = cntSummary_();
-      var card = el.closest('.cnt-card');
-      if (card) {
-        var isX = ref.charAt(0) === 'X', ml = isX ? null : CNT.view.mtn.lines.filter(function (l) { return 'L' + l.lineNo === ref; })[0];
-        card.className = 'off-card cnt-card ' + cntCardCls_(s, ml ? ml.qty : 0, isX);
-      }
+      cntRefresh_(ref);
     };
   }
 }
@@ -4966,11 +5375,11 @@ function cntUseDraft_() { var d = cntDraftGet_(CNT.view.mtn.mtnId); if (d) { CNT
 function cntDropDraft_() { cntDraftClear_(CNT.view.mtn.mtnId); offRenderCount_(null); }
 function cntOk_(lineNo, qty) {
   var s = CNT.lines[lineNo]; s.qty = qty; if (!s.check) s.check = CNT.view.checks[0] || 'Tốt';
-  cntDraftSave_(); offRenderCount_(null);
-  var card = document.querySelector('.cnt-card[data-ref="L' + lineNo + '"] [data-k="bin"]'); if (card && !s.bin) card.focus();
+  cntDraftSave_(); cntRenderItems_();
+  var card = document.querySelector('.cnt-item[data-ref="L' + lineNo + '"] [data-k="bin"]'); if (card && !s.bin) card.focus();
 }
-function cntAddExtra_() { CNT.extras.push({ desc: '', unit: 'EA', qty: '', bin: '', check: '', note: '', photos: [] }); cntDraftSave_(); offRenderCount_(null); }
-function cntDelExtra_(i) { CNT.extras.splice(i, 1); cntDraftSave_(); offRenderCount_(null); }
+function cntAddExtra_() { CNT.extras.push({ desc: '', unit: 'EA', qty: '', bin: '', check: '', note: '', photos: [] }); CNT.cur = 'X' + (CNT.extras.length - 1); if (CNT.mode === 'list') CNT.mode = 'one'; cntDraftSave_(); cntRenderItems_(); cntFocus_(CNT.cur); }
+function cntDelExtra_(i) { CNT.extras.splice(i, 1); CNT.cur = null; cntDraftSave_(); cntRenderItems_(); }
 function cntDelPhoto_(ref, k) { cntState_(ref).photos.splice(k, 1); cntDraftSave_(); offRenderCount_(null); }
 
 function cntAddPhoto_(input, ref) {
@@ -4993,6 +5402,7 @@ function cntPayload_(submit) {
 }
 
 function cntSave_(submit, confirmed) {
+  if (submit && cntProg_().todo) { cntGoTodo_(); return; } // 6.10.0: còn mục chưa xong thì chưa gửi (máy chủ vẫn kiểm lại)
   if (submit && !confirmed) { offConfirm_('Gửi kết quả kiểm MTN ' + CNT.view.mtn.mtnNo + '? Sau khi gửi bạn không sửa được nữa (LOG có thể trả lại để kiểm lại).', 'Gửi kết quả', function () { cntSave_(true, true); }); return; }
   var b1 = document.getElementById('cntBtnSave'), b2 = document.getElementById('cntBtnSubmit'); b1.disabled = b2.disabled = true;
   var mtnId = CNT.view.mtn.mtnId;
