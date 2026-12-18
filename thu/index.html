@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261218074727","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261218082101","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -3070,7 +3070,8 @@ var MTN_IMPORT_FIELDS = {
   package:     'Kiện / container'
 };
 
-var MTN_CONDITION_LABELS = { UNKNOWN: 'Chưa rõ', GOOD: 'Tốt', NEW: 'Mới', DAMAGED: 'Hỏng', REPAIRED: 'Đã sửa' };
+// Mã tình trạng chuẩn tiếng Anh (18/12/2026: thêm USED, NEW riêng). Nhãn tiếng Việt chỉ để đọc file MTN ghi tiếng Việt.
+var MTN_CONDITION_LABELS = { UNKNOWN: 'Chưa rõ', GOOD: 'Tốt', NEW: 'Mới', USED: 'Đã qua sử dụng', DAMAGED: 'Hỏng', REPAIRED: 'Đã sửa' };
 
 function mtnUp_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toUpperCase(); }
 function mtnTxt_(v) { return String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim(); }
@@ -3110,7 +3111,9 @@ function mtnGuessCondition(text, allowed) {
   var t = mtnUp_(text), code = 'UNKNOWN';
   var ok = function (c) { return !allowed || !allowed.length || allowed.indexOf(c) >= 0; };
   if (/HỎNG|DAMAGE|BROKEN|FAULT|LỖI|DEFECT|D[IÍ]POSAL|DISPOSE|SCRAP|THANH LÝ|OVERHAUL|REPAIR|SỬA|BẢO HÀNH|WARRANTY|EXPIRED|HẾT HẠN|FAIL/.test(t)) code = 'DAMAGED';
-  else if (/FOR STOCK|\bNEW\b|MỚI|\bGOOD\b|TỐT|UNUSED/.test(t)) code = 'GOOD';
+  else if (/\bUSED\b|ĐÃ QUA SỬ DỤNG|ĐÃ SỬ DỤNG/.test(t)) code = ok('USED') ? 'USED' : 'UNKNOWN';
+  else if (/\bNEW\b|MỚI|UNUSED/.test(t)) code = ok('NEW') ? 'NEW' : 'GOOD';
+  else if (/FOR STOCK|\bGOOD\b|TỐT/.test(t)) code = 'GOOD';
   return ok(code) ? code : (ok('UNKNOWN') ? 'UNKNOWN' : '');
 }
 
@@ -3835,10 +3838,11 @@ function mtnPendingSummary(list, todayIso, opts) {
 }
 
 /* ---------- Kiểm hàng theo MTN trên điện thoại (6.3.0, duyệt 20/11/2026) ---------- */
-// Tình trạng khi kiểm (chủ dự án chốt 20/11). Quản trị có thể sửa ở sheet Lists, cột RECEIPT_CHECK.
-var RECEIPT_CHECKS = ['Tốt', 'Hư hỏng', 'Thiếu phụ kiện', 'Ướt, bẩn', 'Khác'];
-var RECEIPT_CHECK_OK = 'Tốt';
-var RECEIPT_CHECK_OTHER = 'Khác';
+// Tình trạng khi kiểm = cùng mã tình trạng của MTN / tồn kho, tiếng Anh (chủ dự án chốt 18/12/2026, thay danh sách tiếng Việt 20/11).
+// Máy chủ lấy danh sách thật từ sheet Lists cột CONDITION (+ NEW, USED); đây là mặc định.
+var RECEIPT_CHECKS = ['NEW', 'USED', 'GOOD', 'DAMAGED', 'UNKNOWN'];
+/** Giá trị cũ (tiếng Việt, trước 18/12/2026) → mã mới. */
+var RECEIPT_CHECK_OLD = { 'Tốt': 'GOOD', 'Hư hỏng': 'DAMAGED' };
 var COUNT_STATUS = { '': 'Chưa kiểm', IN_PROGRESS: 'Đang kiểm', SUBMITTED: 'Đã kiểm' };
 var COUNT_MAX_PHOTOS = 5;
 
@@ -3860,7 +3864,6 @@ function countLineProblem(line, label, final, isExtra, checks) {
   if (q > 0 && final && !String(line.bin || '').trim()) return label + ': có hàng thì phải ghi BIN.';
   if (q > 0 && final && !String(line.check || '').trim()) return label + ': chọn tình trạng hàng.';
   if (line.check && checks.indexOf(line.check) < 0) return label + ': tình trạng "' + line.check + '" không có trong danh sách.';
-  if (final && line.check === RECEIPT_CHECK_OTHER && !String(line.note || '').trim()) return label + ': chọn "' + RECEIPT_CHECK_OTHER + '" thì phải ghi chú.';
   if ((line.photoFileIds || []).length > COUNT_MAX_PHOTOS) return label + ': tối đa ' + COUNT_MAX_PHOTOS + ' ảnh.';
   return '';
 }
@@ -4505,7 +4508,7 @@ function buildInboundRowHTML(rowNum, item, totalCols) {
     <td><textarea class="form-control item-desc fw-bold" rows="2">${escapeHtml(item.description)}</textarea></td>
     <td><input type="text" class="form-control item-pn" value="${escapeHtml(item.pn)}"></td>
     <td><input type="text" class="form-control item-sn" value="${escapeHtml(item.sn)}"></td>
-    <td><select class="form-select item-condition"><option value="UNKNOWN" ${item.condition === 'UNKNOWN' ? 'selected' : ''}>UNKNOWN</option><option value="GOOD" ${item.condition === 'GOOD' ? 'selected' : ''}>GOOD</option><option value="DAMAGED" ${item.condition === 'DAMAGED' ? 'selected' : ''}>DAMAGED</option>${item.condition && ['UNKNOWN', 'GOOD', 'DAMAGED'].indexOf(item.condition) < 0 ? '<option selected value="' + escapeHtml(item.condition) + '">' + escapeHtml(item.condition) + '</option>' : ''}</select></td>
+    <td><select class="form-select item-condition"><option value="UNKNOWN" ${item.condition === 'UNKNOWN' ? 'selected' : ''}>UNKNOWN</option><option value="GOOD" ${item.condition === 'GOOD' ? 'selected' : ''}>GOOD</option><option value="DAMAGED" ${item.condition === 'DAMAGED' ? 'selected' : ''}>DAMAGED</option><option value="NEW" ${item.condition === 'NEW' ? 'selected' : ''}>NEW</option><option value="USED" ${item.condition === 'USED' ? 'selected' : ''}>USED</option>${item.condition && ['UNKNOWN', 'GOOD', 'DAMAGED', 'NEW', 'USED'].indexOf(item.condition) < 0 ? '<option selected value="' + escapeHtml(item.condition) + '">' + escapeHtml(item.condition) + '</option>' : ''}</select></td>
     <td><input type="text" class="form-control item-unit text-center" value="${escapeHtml(item.unit)}"></td>
     <td><input type="number" min="0" class="form-control item-manifest-qty text-center" value="${item.manifestQty !== undefined && item.manifestQty !== null && item.manifestQty !== '' ? item.manifestQty : item.qty}" title="SL theo manifest"></td>
     <td><input type="number" min="0" class="form-control item-qty text-center fw-bold text-primary" value="${item.qty}" title="SL thực nhận"></td>
@@ -4753,6 +4756,8 @@ document.addEventListener('input', function (e) { if (e.target && e.target.match
   .cnt-card.cnt-ok { border-left: 4px solid #16A34A; } .cnt-card.cnt-diff { border-left: 4px solid #DC2626; } .cnt-card.cnt-extra { border-left: 4px solid #2563EB; }
   .cnt-card.cnt-nobin { border-left: 4px solid #E0A800; background: #FFFBEB; } .cnt-nobin-txt { color: #92400E; font-weight: 700; }
   .cnt-card .form-control, .cnt-card .form-select { font-size: 15px; }
+  .cnt-desc { font-weight: 400; color: #111827; } .cnt-codes b { color: #111827; font-weight: 700; } .cnt-qty { font-size: 16px; color: #111827; }
+  .cnt-cond { color: #0B2545; } .cnt-card .min-w-0 { min-width: 0; overflow-wrap: anywhere; }
   .cnt-ph { position: relative; display: inline-block; } .cnt-ph img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #E5E7EB; }
   .cnt-ph button { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 10px; border: 0; background: #DC2626; color: #fff; font-size: 13px; line-height: 20px; padding: 0; }
   .cnt-actions { position: sticky; bottom: 0; background: #F5F7FA; padding: 10px 0; display: flex; gap: 8px; border-top: 1px solid #E5E7EB; }
@@ -5048,17 +5053,24 @@ function offOpenCount_(mtnId) {
     v.lines.forEach(function (l) { byNo[l.lineNo] = l; });
     v.mtn.lines.forEach(function (ml) {
       var c = byNo[ml.lineNo] || {};
-      lines[ml.lineNo] = { qty: c.qty === undefined ? '' : c.qty, bin: c.bin || '', check: c.check || '', note: c.note || '', photos: c.photos || [] };
+      lines[ml.lineNo] = { qty: c.qty === undefined ? '' : c.qty, bin: c.bin || '', check: cntCheckOf_(c.check, v.checks), note: c.note || '', photos: c.photos || [] };
     });
-    var extras = v.extras.map(function (x) { return { desc: x.desc, unit: x.unit || 'EA', qty: x.qty, bin: x.bin, check: x.check, note: x.note, photos: x.photos || [] }; });
+    var extras = v.extras.map(function (x) { return { desc: x.desc, unit: x.unit || 'EA', qty: x.qty, bin: x.bin, check: ro ? x.check : cntCheckOf_(x.check, v.checks), note: x.note, photos: x.photos || [] }; });
     CNT = { view: v, lines: lines, extras: extras, ro: ro, dirty: false };
     var draft = !ro ? cntDraftGet_(mtnId) : null;
     offRenderCount_(draft);
   }).catch(offFail_);
 }
 
+/** Tình trạng đã lưu → mã trong danh sách (giá trị tiếng Việt cũ đổi sang mã tiếng Anh; không khớp thì để trống chọn lại). */
+function cntCheckOf_(v, checks) {
+  v = String(v || ''); if (!v || (checks || []).indexOf(v) >= 0) return v;
+  var m = (typeof RECEIPT_CHECK_OLD !== 'undefined' && RECEIPT_CHECK_OLD[v]) || v.toUpperCase();
+  return (checks || []).indexOf(m) >= 0 ? m : '';
+}
 function cntChecksOptions_(sel) {
-  return '<option value="">— tình trạng —</option>' + CNT.view.checks.map(function (c) { return '<option' + (c === sel ? ' selected' : '') + '>' + offE_(c) + '</option>'; }).join('');
+  var cs = CNT.view.checks.slice(); if (sel && cs.indexOf(sel) < 0) cs.push(sel); // bản chỉ xem: giữ giá trị cũ
+  return '<option value="">— condition —</option>' + cs.map(function (c) { return '<option' + (c === sel ? ' selected' : '') + '>' + offE_(c) + '</option>'; }).join('');
 }
 
 function cntPhotosHtml_(photos, ref) {
@@ -5072,9 +5084,9 @@ function cntLineCard_(ml) {
   var s = CNT.lines[ml.lineNo], ref = 'L' + ml.lineNo, ro = CNT.ro;
   var dis = ro ? ' disabled' : '';
   return '<div class="off-card cnt-card cnt-item ' + cntCls_(ref) + '" data-ref="' + ref + '">' +
-    '<div class="d-flex justify-content-between gap-2"><div><span class="badge bg-secondary">' + ml.lineNo + '</span> <b>' + offE_(ml.description) + '</b>' +
-    '<div class="m">' + [ml.itemCode && ml.itemCode !== 'NA' ? 'Code ' + offE_(ml.itemCode) : '', ml.pnTag ? 'P/N ' + offE_(ml.pnTag) : '', ml.serialNo ? 'S/N ' + offE_(ml.serialNo) : ''].filter(Boolean).join(' · ') + '</div></div>' +
-    '<div class="text-end text-nowrap"><div class="m">SL MTN</div><b>' + ml.qty + ' ' + offE_(ml.unit) + '</b></div></div>' +
+    '<div class="d-flex justify-content-between gap-2"><div class="min-w-0"><span class="badge bg-secondary">' + ml.lineNo + '</span> <span class="cnt-desc">' + offE_(ml.description) + '</span>' +
+    '<div class="m cnt-codes">' + cntCodes_(ml) + '</div></div>' +
+    '<div class="text-end text-nowrap"><div class="m">SL MTN</div><b class="cnt-qty">' + ml.qty + ' ' + offE_(ml.unit) + '</b>' + cntMtnCond_(ml) + '</div></div>' +
     '<div class="row g-2 mt-1 align-items-end">' +
     (ro ? '' : '<div class="col-12 col-sm-auto"><button type="button" class="btn btn-outline-success btn-sm w-100" onclick="cntOk_(' + ml.lineNo + ',' + Number(ml.qty) + ')"><i class="ti ti-check"></i> Đúng / Đủ</button></div>') +
     '<div class="col-6 col-sm-2"><label class="form-label small mb-0">SL thực đếm</label><input type="number" min="0" inputmode="decimal" class="form-control" data-ref="' + ref + '" data-k="qty" value="' + offE_(s.qty) + '"' + dis + '></div>' +
@@ -5147,8 +5159,9 @@ function cntCls_(ref) {
   if (s.qty === '') return '';
   return Number(s.qty) !== Number(ml.qty) ? 'cnt-diff' : 'cnt-ok';
 }
+function cntMtnCond_(ml) { var c = String(ml.condition || '').toUpperCase(); return c ? '<div class="m mt-1">MTN <b class="cnt-cond">' + offE_(c) + '</b></div>' : ''; }
 function cntCodes_(ml) {
-  return [ml.itemCode && ml.itemCode !== 'NA' ? 'Code ' + offE_(ml.itemCode) : '', ml.pnTag ? 'P/N ' + offE_(ml.pnTag) : '', ml.serialNo ? 'S/N ' + offE_(ml.serialNo) : ''].filter(Boolean).join(' · ');
+  return [ml.itemCode && ml.itemCode !== 'NA' ? 'Code <b>' + offE_(ml.itemCode) + '</b>' : '', ml.pnTag ? 'P/N ' + offE_(ml.pnTag) : '', ml.serialNo ? 'S/N ' + offE_(ml.serialNo) : ''].filter(Boolean).join(' · ');
 }
 
 function cntStepsHtml_(p) {
@@ -5205,8 +5218,8 @@ function cntTableHtml_() {
   var rows = CNT.view.mtn.lines.map(function (ml) {
     var r = 'L' + ml.lineNo, s = CNT.lines[ml.lineNo];
     return '<tr class="cnt-item ' + cntCls_(r) + '" data-ref="' + r + '"><td class="text-muted">' + ml.lineNo + '</td>' +
-      '<td class="c-desc"><b>' + offE_(ml.description) + '</b><div class="m">' + cntCodes_(ml) + '</div></td>' +
-      '<td class="text-end text-nowrap">' + ml.qty + ' ' + offE_(ml.unit) + '</td>' +
+      '<td class="c-desc">' + offE_(ml.description) + '<div class="m">' + cntCodes_(ml) + '</div></td>' +
+      '<td class="text-end text-nowrap"><b>' + ml.qty + ' ' + offE_(ml.unit) + '</b>' + cntMtnCond_(ml) + '</td>' +
       '<td>' + (ro ? '' : '<button type="button" class="btn btn-outline-success btn-sm text-nowrap" title="Đúng / Đủ: điền SL bằng SL MTN" onclick="cntOk_(' + ml.lineNo + ',' + Number(ml.qty) + ')"><i class="ti ti-check"></i> Đủ</button>') + '</td>' +
       '<td><input type="number" min="0" inputmode="decimal" class="form-control form-control-sm c-qty" data-ref="' + r + '" data-k="qty" value="' + offE_(s.qty) + '"' + dis + '></td>' +
       '<td><input class="form-control form-control-sm text-uppercase c-bin" data-ref="' + r + '" data-k="bin" value="' + offE_(s.bin) + '"' + dis + '></td>' +
@@ -5374,7 +5387,9 @@ function offConfirm_(text, okLabel, onOk) {
 function cntUseDraft_() { var d = cntDraftGet_(CNT.view.mtn.mtnId); if (d) { CNT.lines = Object.assign(CNT.lines, d.lines); CNT.extras = d.extras || []; CNT.dirty = true; } offRenderCount_(null); }
 function cntDropDraft_() { cntDraftClear_(CNT.view.mtn.mtnId); offRenderCount_(null); }
 function cntOk_(lineNo, qty) {
-  var s = CNT.lines[lineNo]; s.qty = qty; if (!s.check) s.check = CNT.view.checks[0] || 'Tốt';
+  var s = CNT.lines[lineNo], ml = cntMl_('L' + lineNo), mc = String(ml && ml.condition || '').toUpperCase();
+  s.qty = qty;
+  if (mc && mc !== 'UNKNOWN' && CNT.view.checks.indexOf(mc) >= 0) s.check = mc; // 18/12/2026: MTN ghi USED → USED, NEW → NEW
   cntDraftSave_(); cntRenderItems_();
   var card = document.querySelector('.cnt-item[data-ref="L' + lineNo + '"] [data-k="bin"]'); if (card && !s.bin) card.focus();
 }
@@ -5473,7 +5488,7 @@ function loadInboundMtn_(mtnId) {
     m.lines.forEach(function (l, i) {
       var c = byLine[l.lineNo] || null;
       var tr = document.createElement('tr');
-      tr.innerHTML = buildInboundRowHTML(i + 1, { itemCode: l.itemCode, description: l.description, pn: l.pnTag, sn: l.serialNo, condition: l.condition || 'UNKNOWN', unit: l.unit, manifestQty: l.qty, qty: c ? c.qty : '', bin: c ? c.bin : '', asset: m.fromAsset, pic: l.pic || '', remarks: l.remarks, imageUrl: '' }, totalCols);
+      tr.innerHTML = buildInboundRowHTML(i + 1, { itemCode: l.itemCode, description: l.description, pn: l.pnTag, sn: l.serialNo, condition: (c && c.check && (cv.checks || []).indexOf(c.check) >= 0 ? c.check : '') || l.condition || 'UNKNOWN', unit: l.unit, manifestQty: l.qty, qty: c ? c.qty : '', bin: c ? c.bin : '', asset: m.fromAsset, pic: l.pic || '', remarks: l.remarks, imageUrl: '' }, totalCols);
       tr.setAttribute('data-mtn-line', l.lineNo);
       if (c) inboundCountInfo_(tr, c);
       tbody.appendChild(tr);
@@ -5481,7 +5496,7 @@ function loadInboundMtn_(mtnId) {
     // Hàng ngoài MTN do công nhân ghi nhận → dòng thừa (SL MTN = 0)
     if (counted) cv.extras.forEach(function (x) {
       var tr = document.createElement('tr');
-      tr.innerHTML = buildInboundRowHTML(tbody.children.length + 1, { itemCode: 'NA', description: x.desc, pn: '', sn: '', condition: 'UNKNOWN', unit: x.unit, manifestQty: 0, qty: x.qty, bin: x.bin, asset: m.fromAsset, pic: '', remarks: '', imageUrl: '' }, totalCols);
+      tr.innerHTML = buildInboundRowHTML(tbody.children.length + 1, { itemCode: 'NA', description: x.desc, pn: '', sn: '', condition: (x.check && (cv.checks || []).indexOf(x.check) >= 0 ? x.check : 'UNKNOWN'), unit: x.unit, manifestQty: 0, qty: x.qty, bin: x.bin, asset: m.fromAsset, pic: '', remarks: '', imageUrl: '' }, totalCols);
       tr.setAttribute('data-count-extra', x.extraNo);
       inboundCountInfo_(tr, x);
       tbody.appendChild(tr);
@@ -5665,7 +5680,7 @@ document.addEventListener('DOMContentLoaded', initInboundMtnPicker_);
  * Đọc file: core/MtnImport.js (nhúng vào giao diện qua Core_MtnImport). Máy chủ: mtn.options / mtn.nextNo / mtn.saveProfile.
  * ===================================================================== */
 var MTNE = { opts: null, lines: [], filter: 'ALL', cur: null };
-var MTNE_DEFAULT_CONDS = [{ code: 'UNKNOWN', label: 'Chưa rõ' }, { code: 'GOOD', label: 'Tốt' }, { code: 'DAMAGED', label: 'Hỏng' }];
+var MTNE_DEFAULT_CONDS = ['NEW', 'USED', 'GOOD', 'DAMAGED', 'UNKNOWN'].map(function (c) { return { code: c, label: c }; }); // 18/12/2026: tiếng Anh
 var MTNE_COLS = [ // [trường, nhãn, lớp ô]
   ['description', 'Mô tả *', 'c-desc'], ['qty', 'SL *', 'c-qty'], ['unit', 'ĐVT', ''], ['condition', 'Tình trạng *', ''], ['pic', 'PIC', ''],
   ['itemCode', 'Item code', ''], ['pnTag', 'PN/SR', ''], ['serialNo', 'Tag Name (S/N)', ''], ['statusNote', 'Status (tag, WO)', ''],
@@ -5679,7 +5694,7 @@ function mtneOpts_() {
 function mtneCodes_() { return ((MTNE.opts && MTNE.opts.conditions) || MTNE_DEFAULT_CONDS).map(function (c) { return c.code; }); }
 function mtneCondLabel_(code) {
   var c = ((MTNE.opts && MTNE.opts.conditions) || MTNE_DEFAULT_CONDS).filter(function (x) { return x.code === code; })[0];
-  return c ? c.label : (MTN_CONDITION_LABELS[code] || code || '');
+  return c ? c.label : (code || '');
 }
 function mtneVal_(id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; }
 
