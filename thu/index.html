@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261227083058","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261227085434","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -4107,18 +4107,141 @@ function shipCorText(nos) {
   return list.map(function (n, i) { return i && pre && n.indexOf(pre) === 0 ? n.slice(pre.length) : n; }).join(' & ');
 }
 
-/** Dòng in trên DT: chỉ dòng có gửi (H4), đánh số liền nhau. Nhiều COR thì ghi số COR ở Remark như mẫu đang dùng. */
-function shipPrintLines(lines, corNos) {
+/** Dòng in trên DT: chỉ dòng có gửi (H4), đánh số liền nhau. Nhiều COR thì ghi số COR ở Remark như mẫu đang dùng.
+ *  final = true (phiếu đã khóa): số lượng là số thực gửi; chưa khóa: số trên DT, không gồm hàng ngoài danh sách chưa duyệt. */
+function shipPrintLines(lines, corNos, final) {
   var many = (corNos || []).length > 1;
-  return (lines || []).filter(function (l) { return Number(l.dtQty) > 0; }).map(function (l, i) {
-    return { no: i + 1, itemCode: shipT_(l.itemCode) || 'N/A', description: shipT_(l.description), pnSn: shipT_(l.pnSn), unit: shipT_(l.unit), qty: Number(l.dtQty),
+  var qtyOf = function (l) { return final ? shipOutQty(l) : (l.source === 'EXTRA' && l.decision !== 'ACCEPT' ? 0 : Number(l.dtQty) || 0); };
+  return (lines || []).filter(function (l) { return qtyOf(l) > 0; }).map(function (l, i) {
+    return { no: i + 1, itemCode: shipT_(l.itemCode) || 'N/A', description: shipT_(l.description), pnSn: shipT_(l.pnSn), unit: shipT_(l.unit), qty: qtyOf(l),
       binQty: shipBlank_(l.binQty) ? '' : Number(l.binQty), bin: shipT_(l.bin), refNo: shipT_(l.refNo), packingNote: shipT_(l.packingNote),
       remark: [many ? shipT_(l.corNo) : '', shipT_(l.remark)].filter(Boolean).join(' · ') };
   });
 }
 
+/* ================= Phần 1B: đóng hàng, quyết định, khóa ================= */
+var SHIP_LINE_ST = { TODO: 'Chưa đóng', OK: 'Đủ', DIFF: 'Lệch số lượng', MISSING: 'Không có hàng', ISSUE: 'Có vấn đề', EXTRA: 'Ngoài danh sách, chờ duyệt', REJECTED: 'Không gửi', MOVED: 'Chuyển chuyến sau', NONE: 'Không gửi (số DT = 0)' };
+var SHIP_ISSUES = { NOT_FOUND: 'Không tìm thấy hàng', DAMAGED: 'Hàng hỏng', WRONG: 'Sai đơn vị hoặc sai mã' };
+var SHIP_DECISIONS = { OWE: 'Gửi số có, còn nợ phần thiếu', DROP: 'Gửi số có, bỏ phần thiếu', ACCEPT: 'Nhận số thực đóng', REJECT: 'Không gửi, lấy ra khỏi kiện', MOVE: 'Chuyển chuyến sau' };
+var SHIP_PHOTO_MAX = 8;
+
+/** Trạng thái dòng do máy tính tự tính. l: { source, dtQty, packQty, issue, decision } */
+function shipLineStatus(l) {
+  if (l.decision === 'MOVE') return 'MOVED';
+  if (l.source === 'EXTRA' && l.decision !== 'ACCEPT') return l.decision === 'REJECT' ? 'REJECTED' : 'EXTRA';
+  if (shipBlank_(l.packQty)) return !shipBlank_(l.dtQty) && Number(l.dtQty) === 0 ? 'NONE' : 'TODO';
+  if (l.issue === 'NOT_FOUND' || Number(l.packQty) === 0) return 'MISSING';
+  if (l.issue) return 'ISSUE';
+  return Number(l.packQty) === Number(l.dtQty) ? 'OK' : 'DIFF';
+}
+/** Dòng đang chờ LOG quyết định. */
+function shipNeedsDecision(l) { return !l.decision && ['DIFF', 'MISSING', 'ISSUE', 'EXTRA'].indexOf(shipLineStatus(l)) >= 0; }
+/** Số thực gửi của dòng. */
+function shipOutQty(l) {
+  var st = shipLineStatus(l);
+  return ['MOVED', 'EXTRA', 'REJECTED', 'NONE', 'TODO'].indexOf(st) >= 0 ? 0 : Number(l.packQty) || 0;
+}
+/** Số còn nợ giàn: phần COR chưa đưa vào DT (thiếu tồn) + phần kho thiếu mà LOG chọn ghi nợ / chuyển chuyến sau. */
+function shipOwed(l) {
+  if (l.source === 'EXTRA') return 0;
+  var dt = Number(l.dtQty) || 0, n = shipBlank_(l.corQty) ? 0 : Math.max(0, Number(l.corQty) - dt);
+  if (l.decision === 'MOVE') n += dt;
+  else if (l.decision === 'OWE') n += Math.max(0, dt - (Number(l.packQty) || 0));
+  return Math.round(n * 1000) / 1000;
+}
+/** Các quyết định LOG được chọn cho dòng ở trạng thái hiện tại (RETURN: trả kho đóng lại; CLEAR: bỏ quyết định). */
+function shipDecisionsFor(l) {
+  if (l.decision) return ['CLEAR'];
+  var st = shipLineStatus(l), short_ = Number(l.packQty) < Number(l.dtQty);
+  if (st === 'EXTRA') return ['ACCEPT', 'REJECT'];
+  if (st === 'MISSING') return ['OWE', 'DROP', 'RETURN', 'MOVE'];
+  if (st === 'DIFF') return short_ ? ['OWE', 'DROP', 'RETURN', 'MOVE'] : ['ACCEPT', 'RETURN', 'MOVE'];
+  if (st === 'ISSUE') return (short_ ? ['OWE', 'DROP'] : ['ACCEPT']).concat(['RETURN', 'MOVE']);
+  return st === 'OK' ? ['RETURN', 'MOVE'] : (st === 'TODO' ? ['MOVE'] : []);
+}
+function shipDecisionProblem(l, decision, reason) {
+  if (shipDecisionsFor(l).indexOf(decision) < 0) return 'Dòng này vừa đổi trạng thái, không còn chọn được cách xử lý đó. Tải lại phiếu để xem.';
+  return ['DROP', 'REJECT', 'MOVE'].indexOf(decision) >= 0 && !shipT_(reason) ? 'Cần ghi lý do.' : '';
+}
+
+/** Lỗi khi kho lưu một dòng. p: { qty, issue, note } */
+function shipPackProblem(p) {
+  if (!(typeof p.qty === 'number' && isFinite(p.qty) && p.qty >= 0)) return 'Nhập số lượng thực đóng (số ≥ 0).';
+  if (p.issue && !SHIP_ISSUES[p.issue]) return 'Loại vấn đề không hợp lệ.';
+  if (p.issue === 'NOT_FOUND' && p.qty !== 0) return 'Không tìm thấy hàng thì số thực đóng là 0.';
+  if (p.qty === 0 && !p.issue) return 'Số thực đóng là 0: hãy bấm Báo vấn đề và chọn lý do.';
+  if (p.issue === 'WRONG' && !shipT_(p.note)) return 'Ghi rõ sai đơn vị hay sai mã.';
+  return '';
+}
+function shipExtraProblem(p) {
+  if (!shipT_(p.itemCode) && !shipT_(p.description)) return 'Nhập Item code, hoặc mô tả nếu hàng không có mã.';
+  if (!(typeof p.qty === 'number' && isFinite(p.qty) && p.qty > 0)) return 'Nhập số lượng lớn hơn 0.';
+  if (!shipT_(p.unit)) return 'Nhập đơn vị.';
+  if (!shipT_(p.note)) return 'Ghi lý do thêm hàng.';
+  return '';
+}
+
+/** Tiến độ. photos: { lineId: số ảnh } */
+function shipProgress(lines, photos) {
+  var r = { total: 0, done: 0, todo: 0, ok: 0, diff: 0, missing: 0, issue: 0, extra: 0, moved: 0, wait: 0, noPhoto: 0 };
+  (lines || []).forEach(function (l) {
+    var st = shipLineStatus(l);
+    if (shipNeedsDecision(l)) r.wait++;
+    if (st === 'EXTRA') { r.extra++; return; }
+    if (st === 'REJECTED' || st === 'NONE') return;
+    r.total++;
+    if (st === 'TODO') r.todo++; else r.done++;
+    if (st === 'OK') r.ok++; if (st === 'DIFF') r.diff++; if (st === 'MISSING') r.missing++; if (st === 'ISSUE') r.issue++; if (st === 'MOVED') r.moved++;
+    if (shipNoPhoto(l, photos)) r.noPhoto++;
+  });
+  return r;
+}
+/** H3: dòng có gửi phải có ít nhất 1 ảnh hoặc lý do. */
+function shipNoPhoto(l, photos) { return shipOutQty(l) > 0 && !((photos || {})[l.lineId] > 0) && !shipT_(l.noPhotoReason); }
+/** Các việc còn chặn khóa phiếu; [] = khóa được. */
+function shipLockProblems(lines, photos) {
+  var p = shipProgress(lines, photos), out = [];
+  if (p.todo) out.push(p.todo + ' dòng chưa đóng');
+  if (p.wait - p.extra > 0) out.push((p.wait - p.extra) + ' dòng lệch, không có hàng hoặc có vấn đề chờ quyết định');
+  if (p.extra) out.push(p.extra + ' mặt hàng ngoài danh sách chờ duyệt');
+  if (p.noPhoto) out.push(p.noPhoto + ' dòng chưa có ảnh hoặc lý do thiếu ảnh');
+  if (!out.length && !(lines || []).some(function (l) { return shipOutQty(l) > 0; })) out.push('phiếu không có dòng nào được gửi');
+  return out;
+}
+
+function shipClean_(s, n) { return shipT_(s).replace(/[\\/:*?"<>|#%\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).trim(); }
+/** Tên thư mục giữ cách đặt hiện nay: DT_MTN_COR_Ref_Ngày_Phương tiện. */
+function shipFolderName(h) {
+  return [h.dtNo, h.mtnNo || 'MTN-CHO', shipCorText(h.corNos).replace(/ & /g, '_'), h.refDoc, h.shipDate, h.vehicleType === 'VESSEL' ? h.vehicleName : ''].map(function (x) { return shipClean_(x, 60); }).filter(Boolean).join('_');
+}
+/** Tên ảnh theo Item code: 31454.jpg, 31454_2.jpg; hàng không mã: L48_Mô tả; hai dòng cùng mã: thêm số dòng. */
+function shipPhotoName(kind, l, seq, sameCode, ext) {
+  var base = kind === 'PACKING' ? 'packing_' + seq : (kind === 'SIGNED' ? 'DT_signed_' + seq : '');
+  if (!base) {
+    var code = shipClean_(l.itemCode, 40), no = (l.source === 'EXTRA' ? 'X' + (Number(l.lineNo) - 1000) : 'L' + l.lineNo);
+    base = (code ? code + (sameCode ? '_' + no : '') : no + '_' + (shipClean_(l.description, 40) || 'khong ma')) + (seq > 1 ? '_' + seq : '');
+  }
+  return base + (ext || '.jpg');
+}
+
+/** Tin tóm tắt để dán vào Zalo. */
+function shipZalo(h, lines) {
+  var d = shipT_(h.shipDate), out = [], sent = 0, all = 0, add = 0;
+  var name = function (l) { return shipT_(l.itemCode) || shipClean_(l.description, 30); };
+  lines.forEach(function (l) {
+    if (l.source === 'EXTRA') { if (shipOutQty(l) > 0) add++; return; }
+    all++; if (shipOutQty(l) > 0) sent++;
+    var o = shipOwed(l); if (o > 0) out.push(name(l) + ' (' + o + ' ' + shipT_(l.unit) + ')');
+  });
+  return h.dtNo + ' · ' + (h.vehicleType === 'VESSEL' ? shipT_(h.vehicleName) : ('Chopper ' + shipT_(h.vehicleName)).trim()) + (d ? ' ' + d.slice(8) + '/' + d.slice(5, 7) : '') + ': gửi ' + sent + '/' + all + ' dòng.' +
+    (add ? ' Thêm ngoài danh sách: ' + add + '.' : '') + (out.length ? ' Còn nợ: ' + out.join(', ') + '.' : '') + (h.mtnNo ? ' MTN: ' + h.mtnNo + '.' : '');
+}
+
 if (typeof module !== 'undefined') module.exports = { SHIP_STATUS: SHIP_STATUS, SHIP_VEHICLES: SHIP_VEHICLES, SHIP_MAX_LINES: SHIP_MAX_LINES, shipNextNo: shipNextNo,
-  shipLineFlags: shipLineFlags, shipNeedsLook: shipNeedsLook, shipProblem: shipProblem, shipVehicleText: shipVehicleText, shipCorText: shipCorText, shipPrintLines: shipPrintLines };
+  shipLineFlags: shipLineFlags, shipNeedsLook: shipNeedsLook, shipProblem: shipProblem, shipVehicleText: shipVehicleText, shipCorText: shipCorText, shipPrintLines: shipPrintLines,
+  SHIP_LINE_ST: SHIP_LINE_ST, SHIP_ISSUES: SHIP_ISSUES, SHIP_DECISIONS: SHIP_DECISIONS, shipLineStatus: shipLineStatus, shipNeedsDecision: shipNeedsDecision, shipOutQty: shipOutQty, shipOwed: shipOwed,
+  shipDecisionsFor: shipDecisionsFor, shipDecisionProblem: shipDecisionProblem, shipPackProblem: shipPackProblem, shipExtraProblem: shipExtraProblem, shipProgress: shipProgress,
+  shipLockProblems: shipLockProblems, shipFolderName: shipFolderName, shipPhotoName: shipPhotoName, shipZalo: shipZalo };
 
 </script>
 
@@ -5025,6 +5148,7 @@ document.addEventListener('input', function (e) { if (e.target && e.target.match
   <div class="off-wrap">
     <div class="off-tabs">
       <button data-off-tab="count" class="d-none"><i class="ti ti-clipboard-check"></i> Kiểm hàng<span class="cnt d-none" id="offCntCount"></span></button>
+      <button data-off-tab="pack" class="d-none"><i class="ti ti-package"></i> Đóng hàng<span class="cnt d-none" id="offCntPack"></span></button>
       <button data-off-tab="mtn" class="active"><i class="ti ti-file-spreadsheet"></i> MTN</button>
       <button data-off-tab="disc"><i class="ti ti-alert-triangle"></i> Sai lệch cần xác nhận<span class="cnt d-none" id="offCntDisc"></span></button>
       <button data-off-tab="ret"><i class="ti ti-truck-return"></i> Hàng trả ra giàn<span class="cnt d-none" id="offCntRet"></span></button>
@@ -5078,30 +5202,31 @@ function openOffshorePortal_(onlyOffshore) {
   ['offBtnPw', 'offBtnOut'].forEach(function (id) { document.getElementById(id).classList.toggle('d-none', !onlyOffshore); });
   document.getElementById('offBtnClose').classList.toggle('d-none', !!onlyOffshore);
   // 6.3.0: thẻ hiện theo quyền. Kiểm hàng: MTN_COUNT. Sai lệch / hàng trả ra giàn: người phản hồi (giàn) hoặc nhân viên kho.
-  var show = { count: authHas('MTN_COUNT'), mtn: true, disc: authHas('DISC_RESPOND') || authHas('VIEW'), ret: authHas('DISC_RESPOND') || authHas('VIEW') };
+  var show = { count: authHas('MTN_COUNT'), pack: authHas('SHIP_PACK'), mtn: true, disc: authHas('DISC_RESPOND') || authHas('VIEW'), ret: authHas('DISC_RESPOND') || authHas('VIEW') };
   document.querySelectorAll('[data-off-tab]').forEach(function (b) {
     b.onclick = function () { offTab_(b.getAttribute('data-off-tab')); };
     b.classList.toggle('d-none', !show[b.getAttribute('data-off-tab')]);
   });
-  document.getElementById('offTitle').textContent = authHas('DISC_RESPOND') && !authHas('VIEW') ? 'Backload · Offshore' : (authHas('MTN_COUNT') && !authHas('VIEW') ? 'Backload · Kiểm hàng' : 'Backload · MTN');
+  document.getElementById('offTitle').textContent = authHas('DISC_RESPOND') && !authHas('VIEW') ? 'Backload · Offshore' : (authHas('MTN_COUNT') && !authHas('VIEW') ? 'Backload · Kho' : 'Backload · MTN');
   if (!show[OFF.tab]) OFF.tab = 'mtn';
   if (onlyOffshore && show.count && !authHas('DISC_RESPOND')) OFF.tab = 'count'; // công nhân: vào thẳng Kiểm hàng
   offTab_(OFF.tab);
   offLoadCounts_();
 }
-function closeOffshorePortal_() { document.body.classList.remove('offshore-open', 'offshore-only'); }
+function closeOffshorePortal_() { if (typeof pkClose_ === 'function') pkClose_(); document.body.classList.remove('offshore-open', 'offshore-only'); }
 
 function offTab_(tab) {
   OFF.tab = tab; OFF.edit = null; offMsg_('');
   document.querySelectorAll('[data-off-tab]').forEach(function (x) { x.classList.toggle('active', x.getAttribute('data-off-tab') === tab); });
-  CNT = null;
-  ({ count: offRenderCountList_, mtn: offRenderMtnList_, disc: offRenderDisc_, ret: offRenderRet_ })[tab]();
+  CNT = null; if (typeof pkClose_ === 'function') pkClose_();
+  ({ pack: pkRenderTrips_, count: offRenderCountList_, mtn: offRenderMtnList_, disc: offRenderDisc_, ret: offRenderRet_ })[tab]();
 }
 
 function offLoading_() { document.getElementById('offBody').innerHTML = '<div class="text-center text-muted py-4"><div class="spinner-border spinner-border-sm"></div> Đang tải…</div>'; }
 function offFail_(err) { offMsg_((err && err.message) || 'Có lỗi xảy ra.', 'danger'); }
 
 function offLoadCounts_() {
+  if (authHas('SHIP_PACK')) pkStart_();
   if (authHas('MTN_COUNT')) offCall_('mtn.pending').then(function (p) { offSetCnt_('offCntCount', p.items.filter(function (m) { return m.countStatus !== 'SUBMITTED'; }).length); }).catch(function () {});
   if (!(authHas('DISC_RESPOND') || authHas('VIEW'))) return;
   offCall_('offshore.discList').then(function (l) { OFF.disc = l; offSetCnt_('offCntDisc', l.filter(offDiscTodo_).length); }).catch(function () {});
@@ -7283,6 +7408,10 @@ function mtnBuildXlsx_(m) {
       } else msg.textContent = 'Không tải được ảnh.';
     };
     img.src = it.src || photoLargeUrl(it.fileId);
+    if (it.load) { // 6.11.0: ảnh riêng tư — hiện ảnh nhỏ trước, ảnh lớn tải qua API
+      const f = it.load; it.load = null;
+      f().then(src => { it.src = src; if (PLB.items[PLB.index] === it) img.src = src; }).catch(e => { it.load = f; if (PLB.items[PLB.index] === it) msg.textContent = (e && e.message) || 'Không tải được ảnh.'; });
+    }
   }
   function downloadCurrentPhoto_() {
     const it = PLB.items[PLB.index]; if (!it) return;
@@ -9396,11 +9525,14 @@ function trkMyOpenMtn_(mtnNo) {
     .sh-lines tr.bad { background: #FEF2F2; }
     .sh-acts .btn { flex: 1 1 44%; }
   }
+  @media (min-width: 768px) { .sh-lines td.sh-ds { min-width: 270px; } .sh-pk { min-width: 210px; } }
+  .sh-todo { border-left: 4px solid #D97706; } .sh-todo .it { padding: 8px 0; border-top: 1px solid #EEF1F5; } .sh-todo .it:first-of-type { border-top: 0; }
+  .sh-ph { width: 40px; height: 40px; object-fit: cover; border-radius: 5px; border: 1px solid #CBD5E1; cursor: zoom-in; margin: 2px 3px 0 0; }
 </style>
 <script>
-var SHIP = { list: null, cur: null, cors: [], dirty: false, filter: 'ALL', q: '', diff: null, busy: false };
+var SHIP = { list: null, cur: null, cors: [], dirty: false, filter: 'ALL', q: '', diff: null, busy: false, thumbs: {} };
 var SHIP_COLS = [ // [trường, nhãn, lớp ô]
-  ['itemCode', 'IC', ''], ['description', 'Mô tả', 'w2'], ['pnSn', 'PN/SN', 'w2'], ['unit', 'ĐVT', ''], ['corQty', 'COR', 'sh-num'], ['binQty', 'Tồn (COR)', 'sh-num'], ['dtQty', 'SL gửi', ''],
+  ['itemCode', 'IC', ''], ['description', 'Mô tả', 'w2 sh-ds'], ['pnSn', 'PN/SN', 'w2'], ['unit', 'ĐVT', ''], ['corQty', 'COR', 'sh-num'], ['binQty', 'Tồn (COR)', 'sh-num'], ['dtQty', 'SL gửi', ''],
   ['bin', 'Bin', ''], ['refNo', 'PO/WO/SOR', ''], ['packingNote', 'Packing note', 'w2'], ['remark', 'Remark', 'w2']];
 var SHIP_ST_CLS = { DRAFT: 'sh-no', PACKING: 'sh-in', LOCKED: 'sh-wa', DELIVERED: 'sh-ok', CANCELLED: 'sh-er' };
 
@@ -9425,10 +9557,10 @@ function shipRenderList_() {
     (edit ? '<div class="d-flex gap-2 sh-acts"><button class="btn btn-outline-secondary" onclick="shipNew_()">Lập DT trống</button>' +
       '<button class="btn btn-primary" onclick="shipPick_()"><i class="ti ti-file-spreadsheet"></i> Nhập COR</button></div>' : '') + '</div>' + shFile_() +
     '<input class="form-control mb-2" style="max-width:360px" placeholder="Tìm số DT, COR, MTN, tên tàu" value="' + shE_(SHIP.q) + '" onchange="SHIP.q=this.value;shipRenderList_()">' +
-    (rows.length ? '<table class="table table-hover sh-list mb-0"><thead><tr><th>Số DT</th><th>Chuyến</th><th>Ngày đi</th><th>COR</th><th>MTN</th><th>Số dòng</th><th>Trạng thái</th></tr></thead><tbody>' +
+    (rows.length ? '<table class="table table-hover sh-list mb-0"><thead><tr><th>Số DT</th><th>Chuyến</th><th>Ngày đi</th><th>COR</th><th>MTN</th><th>Đã đóng</th><th>Trạng thái</th></tr></thead><tbody>' +
       rows.map(function (d) {
         return '<tr onclick="shipOpen_(\'' + shE_(d.dtId) + '\')"><td><b>' + shE_(d.dtNo) + '</b></td><td>' + shE_(shVehicle_(d)) + '</td><td data-l="Ngày đi">' + shDate_(d.shipDate) + '</td><td data-l="COR">' + shE_(shipCorText(d.corNos)) + '</td>' +
-          '<td data-l="MTN">' + (d.mtnNo ? shE_(d.mtnNo) : (d.status === 'CANCELLED' ? '' : '<span class="sh-t sh-wa">Chờ MTN</span>')) + '</td><td data-l="Số dòng">' + d.lineCount + '</td><td><span class="sh-t ' + (SHIP_ST_CLS[d.status] || 'sh-no') + '">' + shE_(d.statusLabel) + '</span></td></tr>';
+          '<td data-l="MTN">' + (d.mtnNo ? shE_(d.mtnNo) : (d.status === 'CANCELLED' ? '' : '<span class="sh-t sh-wa">Chờ MTN</span>')) + '</td><td data-l="Đã đóng">' + (d.status === 'DRAFT' || d.status === 'CANCELLED' ? d.lineCount + ' dòng' : d.progress.done + '/' + d.progress.total + (d.progress.wait ? ' <span class="sh-t sh-wa">' + d.progress.wait + ' cần xử lý</span>' : '')) + '</td><td><span class="sh-t ' + (SHIP_ST_CLS[d.status] || 'sh-no') + '">' + shE_(d.statusLabel) + '</span></td></tr>';
       }).join('') + '</tbody></table>'
       : '<div class="text-muted py-3">' + (SHIP.list.length ? 'Không có phiếu khớp từ khóa.' : 'Chưa có phiếu nào.' + (edit ? ' Bấm Nhập COR để đọc file Excel giàn gửi.' : '')) + '</div>') + '</div>';
 }
@@ -9437,7 +9569,7 @@ function shipOpen_(id) {
   showLoading(true);
   apiCall('ship.get', { dtId: id }).then(function (d) { showLoading(false); shipShow_(d); }).catch(shErr_);
 }
-function shipShow_(d) { SHIP.cur = d; SHIP.cors = []; SHIP.dirty = false; SHIP.diff = null; SHIP.filter = 'ALL'; shipRender_(); window.scrollTo(0, 0); }
+function shipShow_(d) { SHIP.cur = d; SHIP.cors = []; SHIP.dirty = false; SHIP.diff = null; SHIP.filter = 'ALL'; shipRender_(); window.scrollTo(0, 0); shipLoadThumbs_(); }
 function shipBack_() {
   if (SHIP.dirty && !confirm('Phiếu có thay đổi chưa lưu. Bỏ các thay đổi này?')) return;
   shipLoadList_();
@@ -9534,7 +9666,8 @@ function shipDiffHtml_() {
 }
 
 /* ---------------- Màn phiếu ---------------- */
-function shipLookCount_() { var a = SHIP.cur.lines; return a.filter(function (l) { return shipNeedsLook(shipLineFlags(l, a)); }).length; }
+function shLook_(l) { return l.source !== 'EXTRA' && (SHIP.cur.status === 'DRAFT' || SHIP.cur.status === 'PACKING'); }
+function shipLookCount_() { var a = SHIP.cur.lines; return a.filter(function (l) { return shLook_(l) && shipNeedsLook(shipLineFlags(l, a)); }).length; }
 function shipSet_(f, v) { SHIP.cur[f] = v; SHIP.dirty = true; shipDirtyMark_(); }
 function shipDirtyMark_() { var el = document.getElementById('shipDirty'); if (el) el.classList.toggle('d-none', !SHIP.dirty); }
 function shipSetLine_(i, f, el) {
@@ -9548,6 +9681,7 @@ function shipFlagsHtml_(fl) { return fl.map(function (x) { return '<span class="
 function shipPaintFlags_() {
   var a = SHIP.cur.lines, look = 0;
   a.forEach(function (l, i) {
+    if (!shLook_(l)) return;
     var fl = shipLineFlags(l, a), el = document.getElementById('shf_' + i); if (shipNeedsLook(fl)) look++;
     if (el) { el.innerHTML = shipFlagsHtml_(fl); el.closest('tr').classList.toggle('bad', fl.some(function (x) { return x.level === 'er'; })); }
   });
@@ -9555,31 +9689,32 @@ function shipPaintFlags_() {
 }
 function shipFilter_(f) { SHIP.filter = f; shipRender_(); }
 function shipAddLine_() {
-  SHIP.cur.lines.push({ lineId: '', source: 'MANUAL', corNo: '', corLineId: '', prLine: '', itemCode: '', description: '', pnSn: '', unit: '', corQty: '', dtQty: '', bin: '', binQty: '', lot: '', refNo: '', packingNote: '', remark: '' });
+  var at = SHIP.cur.lines.filter(function (l) { return l.source !== 'EXTRA'; }).length; // trước nhóm hàng ngoài danh sách
+  SHIP.cur.lines.splice(at, 0, { lineId: '', source: 'MANUAL', corNo: '', corLineId: '', prLine: '', itemCode: '', description: '', pnSn: '', unit: '', corQty: '', dtQty: '', bin: '', binQty: '', lot: '', refNo: '', packingNote: '', remark: '' });
   SHIP.dirty = true; SHIP.filter = 'ALL'; shipRender_();
-  var rows = document.querySelectorAll('.sh-lines tbody tr'), last = rows[rows.length - 1]; if (last) { last.scrollIntoView({ block: 'center' }); var inp = last.querySelector('input'); if (inp) inp.focus(); }
+  var rows = document.querySelectorAll('.sh-lines tbody tr'), last = rows[at]; if (last) { last.scrollIntoView({ block: 'center' }); var inp = last.querySelector('input'); if (inp) inp.focus(); }
 }
 function shipDelLine_(i) {
   var l = SHIP.cur.lines[i];
   if ((l.itemCode || l.description) && !confirm('Bỏ dòng ' + (l.itemCode || l.description.slice(0, 40)) + ' khỏi phiếu?')) return;
   SHIP.cur.lines.splice(i, 1); SHIP.dirty = true; shipRender_();
 }
-function shipLinesHtml_(ed) {
-  var a = SHIP.cur.lines, rows = [];
+function shipLinesHtml_(edAll) {
+  var a = SHIP.cur.lines, rows = [], packed = SHIP.cur.status !== 'DRAFT' && SHIP.cur.status !== 'CANCELLED';
   a.forEach(function (l, i) {
-    var fl = shipLineFlags(l, a);
+    var x = l.source === 'EXTRA', fl = shLook_(l) ? shipLineFlags(l, a) : [], ed = edAll && !x && l.decision !== 'MOVE';
     if (SHIP.filter === 'LOOK' && !shipNeedsLook(fl)) return;
-    rows.push('<tr class="' + (fl.some(function (x) { return x.level === 'er'; }) ? 'bad' : '') + '"><td data-l="STT">' + (i + 1) + '</td>' + SHIP_COLS.map(function (c) {
+    rows.push('<tr class="' + (fl.some(function (x) { return x.level === 'er'; }) ? 'bad' : '') + '"><td data-l="STT">' + (x ? 'X' + (l.lineNo - 1000) : i + 1) + '</td>' + SHIP_COLS.map(function (c) {
       var f = c[0], ro = !ed || f === 'corQty' || f === 'binQty', v = l[f];
       var cls = c[2] + (f === 'dtQty' && ro ? ' sh-num' : '');
       var text = ['itemCode', 'unit', 'dtQty'].indexOf(f) >= 0 ? '<b>' + shE_(v) + '</b>' : shE_(v);
-      return '<td class="' + cls + '" data-l="' + c[1] + '">' + (ro ? text : '<input class="form-control f-' + f + '" aria-label="' + c[1] + ' dòng ' + (i + 1) + '"' + (f === 'dtQty' ? ' inputmode="decimal"' : '') + ' value="' + shE_(v) + '" onchange="shipSetLine_(' + i + ',\'' + f + '\',this)">') + (f === 'description' ? '<div id="shf_' + i + '">' + shipFlagsHtml_(fl) + '</div>' : '') + '</td>';
+      return '<td class="' + cls + '" data-l="' + c[1] + '">' + (ro ? text : '<input class="form-control f-' + f + '" aria-label="' + c[1] + ' dòng ' + (i + 1) + '"' + (f === 'dtQty' ? ' inputmode="decimal"' : '') + ' value="' + shE_(v) + '" onchange="shipSetLine_(' + i + ',\'' + f + '\',this)">') + (f === 'description' ? '<div id="shf_' + i + '">' + shipFlagsHtml_(fl) + '</div>' : '') + '</td>' + (f === 'description' && packed ? '<td class="w2 sh-pk" data-l="Kho đóng">' + shipPackCell_(l) + '</td>' : '');
     }).join('') +
-      (ed ? '<td class="w2"><button class="btn btn-sm btn-outline-danger" aria-label="Bỏ dòng ' + (i + 1) + '" title="Bỏ dòng" onclick="shipDelLine_(' + i + ')"><i class="ti ti-trash"></i></button></td>' : '') + '</tr>');
+      (!edAll ? '' : !ed || l.packQty !== undefined && l.packQty !== '' ? '<td></td>' : '<td class="w2"><button class="btn btn-sm btn-outline-danger" aria-label="Bỏ dòng ' + (i + 1) + '" title="Bỏ dòng" onclick="shipDelLine_(' + i + ')"><i class="ti ti-trash"></i></button></td>') + '</tr>');
   });
-  if (!a.length) return '<div class="text-muted py-3">Phiếu chưa có dòng hàng. ' + (ed ? 'Bấm Nhập COR hoặc Thêm dòng.' : '') + '</div>';
+  if (!a.length) return '<div class="text-muted py-3">Phiếu chưa có dòng hàng. ' + (edAll ? 'Bấm Nhập COR hoặc Thêm dòng.' : '') + '</div>';
   if (!rows.length) return '<div class="text-muted py-3">Không còn dòng nào cần xem.</div>';
-  return '<div class="table-wrap" style="max-height:none"><table class="table table-sm sh-lines"><thead><tr><th>STT</th>' + SHIP_COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  return '<div class="table-wrap" style="max-height:none"><table class="table table-sm sh-lines"><thead><tr><th>STT</th>' + SHIP_COLS.map(function (c) { return '<th>' + c[1] + '</th>' + (c[0] === 'description' && packed ? '<th>Kho đóng</th>' : ''); }).join('') + (edAll ? '<th></th>' : '') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
 }
 function shipRender_() {
   var c = SHIP.cur, ed = shEditable_(), dis = ed ? '' : ' disabled';
@@ -9592,18 +9727,18 @@ function shipRender_() {
     '<div class="d-flex flex-wrap gap-2 sh-acts">' + btn('btn-outline-secondary', 'shipPrint_()', 'ti-printer', 'In DT') + btn('btn-outline-secondary', 'shipXlsx_()', 'ti-file-spreadsheet', 'Tải Excel') +
       (ed && c.dtId ? btn('btn-outline-danger', 'shipCancelDt_()', 'ti-x', 'Hủy phiếu') : '') +
       (ed ? btn(c.status === 'DRAFT' ? 'btn-outline-primary' : 'btn-primary', 'shipSave_()', 'ti-device-floppy', c.status === 'DRAFT' ? 'Lưu nháp' : 'Lưu') : '') +
-      (ed && c.status === 'DRAFT' ? btn('btn-primary', 'shipStart_()', 'ti-send', 'Chuyển kho đóng') : '') + '</div></div>' +
+      (ed && c.status === 'DRAFT' ? btn('btn-primary', 'shipStart_()', 'ti-send', 'Chuyển kho đóng') : '') + shipStageBtns_(btn) + '</div></div>' +
     '<div class="row g-2">' + fld('dtNo', 'Số DT *') +
       '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="sh_vehicleType">Phương tiện *</label><select class="form-select" id="sh_vehicleType"' + dis + ' onchange="shipSet_(\'vehicleType\',this.value)">' +
         Object.keys(SHIP_VEHICLES).map(function (k) { return '<option value="' + k + '"' + (c.vehicleType === k ? ' selected' : '') + '>' + SHIP_VEHICLES[k] + '</option>'; }).join('') + '</select></div>' +
       fld('vehicleName', 'Tên tàu hoặc số chuyến') + fld('shipDate', 'Ngày đi *', 'date') + fld('destination', 'Điểm đến *') +
       '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="sh_mtnNo">Số MTN (giàn cấp)</label><div class="input-group"><input class="form-control" id="sh_mtnNo" value="' + shE_(c.mtnNo) + '"' + (ed || (c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED') ? '' : ' disabled') +
         ' placeholder="Nhập sau được" onchange="' + (ed ? 'shipSet_(\'mtnNo\',this.value.trim())' : '') + '">' + (!ed && c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED' ? '<button class="btn btn-outline-primary" onclick="shipSetMtn_()">Lưu</button>' : '') + '</div></div>' +
-      fld('refDoc', 'Ref. Doc.') + fld('orderedDate', 'Ngày yêu cầu', 'date') + fld('requestedBy', 'Requested by') + fld('approvedBy', 'Approved by') + fld('justification', 'Justification', 'text', 'col-12 col-lg-6') + '</div></div>' + shipDiffHtml_() +
+      fld('refDoc', 'Ref. Doc.') + fld('orderedDate', 'Ngày yêu cầu', 'date') + fld('requestedBy', 'Requested by') + fld('approvedBy', 'Approved by') + fld('justification', 'Justification', 'text', 'col-12 col-lg-6') + '</div></div>' + shipDiffHtml_() + shipTodoHtml_() +
     '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><div class="d-flex flex-wrap gap-2 align-items-center">' + corNos.map(function (n) { return '<span class="sh-cor"><b>' + shE_(n) + '</b> · ' + c.lines.filter(function (l) { return l.corNo === n; }).length + ' dòng</span>'; }).join('') +
       (c.requiredDate ? '<span class="small text-muted">Giàn cần ngày ' + shDate_(c.requiredDate) + '</span>' : '') + '</div>' +
       (ed ? '<div class="d-flex gap-2 sh-acts">' + btn('btn-outline-primary btn-sm', 'shipPick_()', 'ti-file-spreadsheet', corNos.length ? 'Thêm COR hoặc bản sửa đổi' : 'Nhập COR') + btn('btn-outline-primary btn-sm', 'shipAddLine_()', 'ti-plus', 'Thêm dòng') + '</div>' : '') + '</div>' +
-      (c.lines.length ? '<div class="btn-group btn-group-sm mb-2"><button class="btn ' + (SHIP.filter === 'LOOK' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'LOOK\')">Cần xem <span id="shipLookN">' + shipLookCount_() + '</span></button><button class="btn ' + (SHIP.filter === 'ALL' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'ALL\')">Tất cả ' + c.lines.length + '</button></div>' : '') +
+      (c.lines.length && (c.status === 'DRAFT' || c.status === 'PACKING') ? '<div class="btn-group btn-group-sm mb-2"><button class="btn ' + (SHIP.filter === 'LOOK' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'LOOK\')">Cần xem <span id="shipLookN">' + shipLookCount_() + '</span></button><button class="btn ' + (SHIP.filter === 'ALL' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'ALL\')">Tất cả ' + c.lines.length + '</button></div>' : '') +
       shipLinesHtml_(ed) + '</div>';
   shipDirtyMark_();
 }
@@ -9618,12 +9753,13 @@ function shipCall_(action, data, msg) {
     if (msg) showToast(msg, 'success'); return d;
   });
 }
+function shLines_() { return SHIP.cur.lines.filter(function (l) { return l.source !== 'EXTRA'; }); }
 function shipSaveData_() {
-  var c = SHIP.cur, why = SHIP.diff ? 'Còn COR sửa đổi chưa chọn áp dụng hay bỏ qua.' : shipProblem(c, c.lines, c.status === 'PACKING');
+  var c = SHIP.cur, why = SHIP.diff ? 'Còn COR sửa đổi chưa chọn áp dụng hay bỏ qua.' : shipProblem(c, shLines_(), c.status === 'PACKING');
   if (why) { showToast(why, 'warning'); return null; }
-  return { dtId: c.dtId, rev: c.rev, header: c, lines: c.lines, cors: SHIP.cors };
+  return { dtId: c.dtId, rev: c.rev, header: c, lines: shLines_(), cors: SHIP.cors };
 }
-function shipPayload_(p) { var h = Object.assign({}, p.header); delete h.lines; return Object.assign({}, p, { header: h }); }
+function shipPayload_(p) { var h = Object.assign({}, p.header); delete h.lines; delete h.photos; delete h.progress; return Object.assign({}, p, { header: h }); }
 function shipSave_() { var p = shipSaveData_(); if (p) shipCall_('ship.save', shipPayload_(p), 'Đã lưu phiếu.').catch(shErr_); }
 function shipStart_() {
   var c = SHIP.cur, p = shipSaveData_(); if (!p) return;
@@ -9639,20 +9775,134 @@ function shipCancelDt_() {
   shipCall_('ship.cancel', { dtId: SHIP.cur.dtId, reason: why.trim() }, 'Đã hủy phiếu.').catch(shErr_);
 }
 
+/* ---------------- Phần 1B: xử lý sai lệch, duyệt hàng ngoài danh sách, khóa, giao ---------------- */
+function shPhotos_(lineId, kind) { return (SHIP.cur.photos || []).filter(function (p) { return p.kind === (kind || 'ITEM') && (kind || p.lineId === lineId); }); }
+function shPc_() { var c = {}; shPhotos_('', 'ITEM').forEach(function (p) { c[p.lineId] = (c[p.lineId] || 0) + 1; }); return c; }
+function shipLoadThumbs_() {
+  var id = SHIP.cur.dtId, ids = (SHIP.cur.photos || []).map(function (p) { return p.photoId; }).filter(function (x) { return SHIP.thumbs[x] === undefined; }).slice(0, 60); if (!ids.length) return;
+  ids.forEach(function (x) { SHIP.thumbs[x] = ''; });
+  apiCall('ship.thumbs', { ids: ids }).then(function (r) {
+    Object.keys(r).forEach(function (k) { SHIP.thumbs[k] = r[k]; });
+    if (!SHIP.cur || SHIP.cur.dtId !== id) return;
+    document.querySelectorAll('[data-shph]').forEach(function (el) { el.innerHTML = shPhHtml_(el.getAttribute('data-shph'), el.getAttribute('data-kind')); }); // chỉ vẽ lại ảnh, không đụng ô đang gõ
+    shipLoadThumbs_();
+  }).catch(function () { ids.forEach(function (x) { delete SHIP.thumbs[x]; }); });
+}
+function shPhHtml_(lineId, kind) {
+  return shPhotos_(lineId, kind).map(function (p, i) {
+    var fn = 'shipView_(\'' + shE_(lineId) + '\',\'' + (kind || '') + '\',' + i + ')';
+    return SHIP.thumbs[p.photoId] ? '<img class="sh-ph" src="' + shE_(SHIP.thumbs[p.photoId]) + '" alt="' + shE_(p.name) + '" title="' + shE_(p.name) + '" onclick="' + fn + '">' : '<button class="btn btn-sm btn-outline-secondary me-1 mt-1" onclick="' + fn + '">' + shE_(p.name) + '</button>';
+  }).join('');
+}
+function shPhBox_(lineId, kind) { return '<div data-shph="' + shE_(lineId) + '" data-kind="' + (kind || '') + '">' + shPhHtml_(lineId, kind) + '</div>'; }
+function shipView_(lineId, kind, i) {
+  var list = shPhotos_(lineId, kind), p = list[i];
+  if (!/\.pdf$/i.test(p.name)) { var im = list.filter(function (x) { return !/\.pdf$/i.test(x.name); }); shipViewPhotos_(im, SHIP.thumbs, im.indexOf(p), apiCall); return; }
+  showLoading(true);
+  apiCall('ship.photoGet', { photoId: p.photoId }).then(function (r) { showLoading(false); var a = document.createElement('a'); a.href = r.dataUrl; a.download = p.name; document.body.appendChild(a); a.click(); a.remove(); }).catch(shErr_);
+}
+function shipPackCell_(l) {
+  var s = shipLineStatus(l), cls = { OK: 'sh-ok', DIFF: 'sh-wa', MISSING: 'sh-er', ISSUE: 'sh-er', EXTRA: 'sh-wa', REJECTED: 'sh-er' }[s] || 'sh-no', owed = shipOwed(l), n = shPhotos_(l.lineId).length;
+  return (l.packQty !== '' ? '<b>' + shE_(l.packQty) + ' ' + shE_(l.unit) + '</b> ' : '') + '<span class="sh-t ' + cls + '">' + SHIP_LINE_ST[s] + '</span>' + (l.source === 'EXTRA' ? '<span class="sh-t sh-in">Ngoài COR</span>' : '') +
+    (l.otherDt ? '<span class="sh-t sh-wa">Cũng có trong ' + shE_(l.otherDt) + '</span>' : '') +
+    (l.issue ? '<div class="small">' + SHIP_ISSUES[l.issue] + '</div>' : '') + (l.packNote ? '<div class="small">' + shE_(l.packNote) + '</div>' : '') + (l.boxNo ? '<div class="small">Kiện ' + shE_(l.boxNo) + '</div>' : '') +
+    (l.decision ? '<div class="small text-success">' + SHIP_DECISIONS[l.decision] + (l.decidedBy ? ' · ' + shE_(l.decidedBy) : '') + (l.decisionReason ? ': ' + shE_(l.decisionReason) : '') + (shEditable_() ? ' <a href="#" onclick="shipDecide_(\'' + shE_(l.lineId) + '\',\'CLEAR\');return false">Bỏ quyết định</a>' : '') + '</div>' : '') +
+    (owed > 0 && s !== 'TODO' ? '<div class="small text-danger">Còn nợ ' + owed + ' ' + shE_(l.unit) + '</div>' : '') +
+    (l.packedBy ? '<div class="small text-muted">' + shE_(l.packedBy) + '</div>' : '') + (n ? shPhBox_(l.lineId) : (shipNoPhoto(l, {}) ? '<span class="sh-t sh-wa">Thiếu ảnh</span>' : (l.noPhotoReason && shipOutQty(l) > 0 ? '<div class="small">Thiếu ảnh: ' + shE_(l.noPhotoReason) + '</div>' : '')));
+}
+var SHIP_DEC_BTN = { OWE: 'Gửi số có, ghi nợ', DROP: 'Gửi số có, bỏ phần thiếu', ACCEPT: 'Chấp nhận', REJECT: 'Không gửi', MOVE: 'Chuyển chuyến sau', RETURN: 'Trả kho đóng lại' };
+/** Khung việc LOG cần làm trước khi khóa. */
+function shipTodoHtml_() {
+  var c = SHIP.cur, ed = authHas('SHIP_EDIT'); if (!c.dtId || c.status === 'DRAFT' || c.status === 'CANCELLED') return '';
+  var pc = shPc_(), p = shipProgress(c.lines, pc), pk = shPhotos_('', 'PACKING').length ? '<div class="mt-2"><span class="small text-muted">Ảnh chung của chuyến</span>' + shPhBox_('', 'PACKING') + '</div>' : '', sg = shPhotos_('', 'SIGNED').length ? '<div class="mt-2"><span class="small text-muted">Bản DT đã ký</span>' + shPhBox_('', 'SIGNED') + '</div>' : '';
+  var head = '<b>Đã đóng ' + p.done + '/' + p.total + ' dòng</b>';
+  if (c.status !== 'PACKING') return '<div class="app-card p-3 mb-3">' + head + '<div class="small text-muted">Khóa bởi ' + shE_(c.lockedBy) + ' · ' + offDate_(c.lockedAt) + (c.deliveredBy ? ' · Giao: ' + shE_(c.deliveredBy) + ' · ' + offDate_(c.deliveredAt) : '') + '</div>' + pk + sg + '</div>';
+  var wait = c.lines.filter(shipNeedsDecision), nop = c.lines.filter(function (l) { return !shipNeedsDecision(l) && shipNoPhoto(l, pc); }), bad = shipLockProblems(c.lines, pc);
+  var it = function (l, body) { return '<div class="it"><div><b>' + shE_(l.itemCode || 'Không mã') + '</b> ' + shE_(l.description.slice(0, 90)) + '</div>' + body + '</div>'; };
+  var rowW = function (l) {
+    var x = l.source === 'EXTRA', acts = shipDecisionsFor(l).map(function (k, i) { return '<button class="btn btn-sm ' + (i ? 'btn-outline-secondary' : 'btn-primary') + '" onclick="shipDecide_(\'' + shE_(l.lineId) + '\',\'' + k + '\')">' + (x && k === 'ACCEPT' ? 'Nhận vào DT' : SHIP_DEC_BTN[k]) + '</button>'; }).join(' ');
+    return it(l, '<div class="small">' + (x ? 'Kho thêm <b>' + l.packQty + ' ' + shE_(l.unit) + '</b>' : 'Phiếu <b>' + l.dtQty + '</b>, kho đóng <b>' + l.packQty + ' ' + shE_(l.unit) + '</b>') + (l.issue ? ' · ' + SHIP_ISSUES[l.issue] : '') + (l.packNote ? ' · ' + shE_(l.packNote) : '') + ' · ' + shE_(l.packedBy) + '</div>' + shPhBox_(l.lineId) + (ed ? '<div class="d-flex flex-wrap gap-2 mt-1">' + acts + '</div>' : ''));
+  };
+  var ex = wait.filter(function (l) { return l.source === 'EXTRA'; }), df = wait.filter(function (l) { return l.source !== 'EXTRA'; });
+  return '<div class="app-card p-3 mb-3 ' + (wait.length ? 'sh-todo' : '') + '"><div class="d-flex justify-content-between align-items-start gap-2"><div>' + head + '<div class="small text-muted">' + (bad.length ? 'Trước khi khóa còn: ' + shE_(bad.join('; ')) + '.' : 'Đủ điều kiện khóa phiếu.') + '</div></div>' +
+    '<button class="btn btn-sm btn-outline-secondary" onclick="shipRefresh_(true)"><i class="ti ti-refresh"></i> Tải lại</button></div>' +
+    (df.length ? '<h6 class="mt-3 mb-0">Sai lệch cần quyết định (' + df.length + ')</h6>' + df.map(rowW).join('') : '') + (ex.length ? '<h6 class="mt-3 mb-0">Hàng ngoài danh sách chờ duyệt (' + ex.length + ')</h6>' + ex.map(rowW).join('') : '') +
+    (nop.length ? '<h6 class="mt-3 mb-0">Thiếu ảnh (' + nop.length + ')</h6>' + nop.map(function (l) { return it(l, ed ? '<button class="btn btn-sm btn-outline-secondary mt-1" onclick="shipDecide_(\'' + shE_(l.lineId) + '\',\'NO_PHOTO\')">Ghi lý do thiếu ảnh</button>' : ''); }).join('') : '') + pk + '</div>';
+}
+function shipStageBtns_(btn) {
+  var c = SHIP.cur, ed = authHas('SHIP_EDIT'), h = ''; if (!c.dtId || c.status === 'DRAFT' || c.status === 'CANCELLED') return '';
+  if (c.status === 'PACKING' && authHas('SHIP_PACK')) h += btn('btn-outline-primary', 'shipToPack_()', 'ti-package', 'Đóng hàng');
+  h += btn('btn-outline-secondary', 'shipZalo_()', 'ti-copy', 'Chép tin Zalo');
+  if (c.status === 'PACKING' && ed) h += btn('btn-success', 'shipLock_()', 'ti-lock', 'Khóa phiếu');
+  if ((c.status === 'LOCKED' || c.status === 'DELIVERED') && ed) h += '<label class="btn btn-outline-secondary mb-0"><i class="ti ti-paperclip"></i> Đính kèm bản ký<input type="file" class="d-none" accept="image/*,application/pdf" onchange="shipSigned_(this)"></label>';
+  if (c.status === 'LOCKED' && authHas('SHIP_UNLOCK')) h += btn('btn-outline-danger', 'shipUnlock_()', 'ti-lock-open', 'Mở khóa');
+  if (c.status === 'LOCKED' && ed) h += btn('btn-success', 'shipDeliver_()', 'ti-check', 'Đã giao');
+  return h;
+}
+function shipToPack_() { if (SHIP.dirty) { showToast('Lưu phiếu trước khi mở màn đóng hàng.', 'warning'); return; } var id = SHIP.cur.dtId; OFF.tab = 'pack'; openOffshorePortal_(false); pkOpen_(id); }
+/** Lấy số mới của kho. Không tự tải khi đang sửa phiếu. */
+function shipRefresh_(loud) {
+  var c = SHIP.cur; if (!c || !c.dtId || SHIP.busy) return;
+  if (SHIP.dirty) { if (loud) showToast('Lưu phiếu trước khi tải lại.', 'warning'); return; }
+  apiCall('ship.get', { dtId: c.dtId }).then(function (d) { if (SHIP.cur !== c || SHIP.dirty) return; SHIP.cur = d; var y = window.scrollY; shipRender_(); window.scrollTo(0, y); shipLoadThumbs_(); if (loud) showToast('Đã cập nhật.', 'success'); }).catch(function (e) { if (loud) shErr_(e); });
+}
+setInterval(function () {
+  var t = document.getElementById('shipmentTab'), a = document.activeElement;
+  if (!document.hidden && SHIP.cur && SHIP.cur.status === 'PACKING' && t && t.classList.contains('active') && !document.body.classList.contains('offshore-open') && !(a && t.contains(a) && /^(INPUT|SELECT)$/.test(a.tagName))) shipRefresh_(false);
+}, 60000);
+function shipDecide_(lineId, k) {
+  var c = SHIP.cur, l = c.lines.filter(function (x) { return x.lineId === lineId; })[0], why = '', name = l.itemCode || l.description.slice(0, 40);
+  if (['DROP', 'REJECT', 'MOVE', 'NO_PHOTO', 'RETURN'].indexOf(k) >= 0) {
+    why = prompt((k === 'NO_PHOTO' ? 'Lý do thiếu ảnh' : SHIP_DEC_BTN[k]) + ' · ' + name + '\nLý do' + (k === 'RETURN' ? ' (không bắt buộc)' : '') + ':'); if (why === null) return;
+    if (!why.trim() && k !== 'RETURN') { showToast('Cần ghi lý do.', 'warning'); return; }
+  }
+  if (SHIP.busy) return; SHIP.busy = true; showLoading(true);
+  apiCall('ship.decide', { dtId: c.dtId, lineId: lineId, lrev: l.lrev, decision: k, reason: why.trim() }).then(function (v) {
+    SHIP.busy = false; showLoading(false); SHIP.list = null;
+    ['packQty', 'issue', 'packNote', 'boxNo', 'packedBy', 'packedAt', 'lrev', 'decision', 'decisionReason', 'decidedBy', 'noPhotoReason'].concat(l.source === 'EXTRA' ? ['dtQty'] : []).forEach(function (f) { l[f] = v[f]; }); // giữ nguyên các ô LOG đang sửa dở
+    var y = window.scrollY; shipRender_(); window.scrollTo(0, y); showToast('Đã lưu quyết định cho ' + name + '.', 'success');
+  }).catch(function (e) { shErr_(e); if (e && e.code === 'CONFLICT') shipRefresh_(false); });
+}
+function shipLock_() {
+  var c = SHIP.cur; if (SHIP.dirty) { showToast('Lưu phiếu trước khi khóa.', 'warning'); return; }
+  var n = pkMine_().filter(function (j) { return j.data.dtId === c.dtId; }).length; if (n) { showToast('Máy này còn ' + n + ' mục của phiếu chưa gửi xong. Chờ gửi xong rồi khóa.', 'warning'); return; }
+  var bad = shipLockProblems(c.lines, shPc_()); if (bad.length) { showToast('Chưa khóa được: còn ' + bad.join('; ') + '.', 'warning'); return; }
+  if (!confirm('Khóa phiếu ' + c.dtNo + '? Sau khi khóa, kho không sửa được. Chỉ LOG Lead mở khóa.')) return;
+  shipCall_('ship.lock', { dtId: c.dtId }, 'Đã khóa phiếu.').catch(shErr_);
+}
+function shipUnlock_() { var why = prompt('Lý do mở khóa phiếu ' + SHIP.cur.dtNo + ':'); if (why === null) return; if (!why.trim()) { showToast('Cần ghi lý do mở khóa.', 'warning'); return; } shipCall_('ship.unlock', { dtId: SHIP.cur.dtId, reason: why.trim() }, 'Đã mở khóa.').catch(shErr_); }
+function shipDeliver_() {
+  if (!SHIP.cur.mtnNo) { showToast('Chưa có số MTN. Nhập số MTN do giàn cấp rồi bấm Lưu.', 'warning'); var m = document.getElementById('sh_mtnNo'); if (m) m.focus(); return; }
+  if (confirm('Ghi phiếu ' + SHIP.cur.dtNo + ' là Đã giao?')) shipCall_('ship.deliver', { dtId: SHIP.cur.dtId }, 'Đã ghi Đã giao.').catch(shErr_);
+}
+function shipZalo_() {
+  var t = shipZalo(SHIP.cur, SHIP.cur.lines), ok = function () { showToast('Đã chép: ' + t, 'success'); }, no = function () { prompt('Chép tin này:', t); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, no); else no();
+}
+function shipSigned_(input) {
+  var f = (input.files || [])[0], id = SHIP.cur.dtId; input.value = ''; if (!f) return;
+  if (f.size > 7.5 * 1024 * 1024 && f.type === 'application/pdf') { showToast('File PDF quá lớn (hơn 7,5 MB).', 'warning'); return; }
+  showLoading(true);
+  (f.type === 'application/pdf' ? new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = no; r.readAsDataURL(f); }) : compressImageAsync(f)).then(function (b) {
+    if (!b) throw { message: 'Không đọc được file.' };
+    return (f.type === 'application/pdf' ? Promise.resolve('') : pkThumb_(b)).then(function (th) { return apiCall('ship.photo', { dtId: id, kind: 'SIGNED', clientId: pkId_(), base64: b, thumb: th }); });
+  }).then(function () { showLoading(false); showToast('Đã đính kèm bản ký.', 'success'); shipRefresh_(false); }).catch(shErr_);
+}
+
 /* ---------------- In DT, tải Excel (mẫu BD-MS-P-0019/F02) ---------------- */
 function shipDoc_() {
   var c = SHIP.cur, nos = []; c.lines.forEach(function (l) { if (l.corNo && nos.indexOf(l.corNo) < 0) nos.push(l.corNo); });
   var log = ['LOG_OFFICER', 'LOG_LEAD'].indexOf(String(AUTH.me.role || '').toUpperCase()) >= 0;
-  return { h: c, cor: shipCorText(nos), via: shipVehicleText(c), rows: shipPrintLines(c.lines, nos), by: log ? AUTH.me.name : '', title: log ? 'Logistics Officer' : '' };
+  return { h: c, cor: shipCorText(nos), via: shipVehicleText(c), rows: shipPrintLines(c.lines, nos, c.status === 'LOCKED' || c.status === 'DELIVERED'), by: log ? AUTH.me.name : '', title: log ? 'Logistics Officer' : '' };
 }
 function shipReadyToPrint_() {
-  if (!SHIP.cur.lines.some(function (l) { return Number(l.dtQty) > 0; })) { showToast('Phiếu chưa có dòng nào để in.', 'warning'); return false; }
+  if (!shipDoc_().rows.length) { showToast('Phiếu chưa có dòng nào để in.', 'warning'); return false; }
   if (SHIP.dirty) showToast('Bản in có thay đổi chưa lưu. Nhớ lưu phiếu.', 'warning');
   return true;
 }
 function shipPrint_() {
   if (!shipReadyToPrint_()) return;
-  var d = shipDoc_(), h = d.h, e = shE_, draft = h.status === 'DRAFT' ? 'BẢN NHÁP' : (h.status === 'CANCELLED' ? 'ĐÃ HỦY' : '');
+  var d = shipDoc_(), h = d.h, e = shE_, draft = h.status === 'DRAFT' ? 'BẢN NHÁP' : h.status === 'PACKING' ? 'CHƯA KHÓA' : (h.status === 'CANCELLED' ? 'ĐÃ HỦY' : '');
   var w = window.open('', '_blank'); if (!w) { showToast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên.', 'warning'); return; }
   var pair = function (a, b, x, y) { return '<tr><td class="lb">' + a + '</td><td>' + e(b) + '</td><td class="lb">' + x + '</td><td>' + e(y) + '</td></tr>'; };
   w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' + e(h.dtNo) + '</title><style>@page{size:A4 landscape;margin:8mm}body{font:10.5px Arial,sans-serif;margin:0;color:#000}table{width:100%;border-collapse:collapse;margin-bottom:8px}td,th{border:1px solid #000;padding:4px 5px;vertical-align:middle;overflow-wrap:anywhere}' +
@@ -9689,6 +9939,372 @@ function shipXlsx_() {
 }
 window.addEventListener('beforeunload', function (e) { if (SHIP.cur && SHIP.dirty) { e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('DOMContentLoaded', function () { var b = document.querySelector('[data-bs-target="#shipmentTab"]'); if (b) b.addEventListener('shown.bs.tab', shipOpenTab_); });
+</script>
+
+<!-- 6.11.0 Phần 1B (docs/decisions/6110_Hang_di_bien.md mục 5): đóng hàng đi biển trên điện thoại. Nằm trong màn hình #offshorePortal, thẻ "Đóng hàng". -->
+<style>
+  body.offshore-open .plb { z-index: 9600; }
+  .pk-bar { height: 8px; border-radius: 4px; background: #E5E7EB; overflow: hidden; margin: 6px 0 4px; } .pk-bar i { display: block; height: 100%; background: #16A34A; }
+  .pk-row { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: #fff; border: 1px solid #E5E7EB; border-left: 5px solid #CBD5E1; border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; }
+  .pk-row.ok { border-left-color: #16A34A; } .pk-row.wa { border-left-color: #D97706; } .pk-row.er { border-left-color: #DC2626; }
+  .pk-row .d { flex: 1; min-width: 0; } .pk-row .d .m { color: #6B7280; font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pk-row .q { text-align: right; font-weight: 700; white-space: nowrap; } .pk-row .q small { display: block; font-weight: 400; color: #6B7280; }
+  .pk-code { font-size: 20px; font-weight: 800; color: #0B2545; } .pk-need { font-size: 20px; font-weight: 800; }
+  .pk-ph { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; } .pk-ph .b { position: relative; width: 68px; height: 68px; border-radius: 8px; overflow: hidden; background: #E5E7EB; border: 1px solid #CBD5E1; }
+  .pk-ph img { width: 100%; height: 100%; object-fit: cover; } .pk-ph .x { position: absolute; top: 0; right: 0; width: 26px; height: 26px; border: 0; background: rgba(220,38,38,.9); color: #fff; line-height: 1; }
+  .pk-ph .w { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; text-align: center; background: rgba(15,23,42,.75); color: #fff; } .pk-ph .w.er { background: #B91C1C; }
+  .pk-in { font-size: 20px !important; font-weight: 700; } .pk-foot { position: sticky; bottom: 0; background: #F5F7FA; padding: 8px 0; z-index: 1; }
+  .pk-filter { display: flex; gap: 6px; margin: 8px 0; } .pk-filter button { flex: 1; border: 1px solid #CBD5E1; background: #fff; border-radius: 8px; padding: 8px 4px; font-size: 14px; } .pk-filter button.active { background: #0B2545; color: #fff; }
+  #pkQueue:empty { display: none; } .pk-q { border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; font-size: 14px; background: #DBEAFE; color: #1E40AF; } .pk-q.er { background: #FEE2E2; color: #991B1B; }
+</style>
+<script>
+/* =====================================================================
+ * Hàng chờ gửi (PKQ): mỗi lần Lưu / chụp ảnh thành một việc, giữ trong IndexedDB, gửi lần lượt ở nền.
+ * - Mất mạng: việc nằm lại, tự gửi khi có mạng, kể cả sau khi tải lại trang.
+ * - Gửi lại không ghi trùng: opId / clientId / lineId do máy sinh, máy chủ nhận ra.
+ * - Chỉ gửi việc của đúng tài khoản đã tạo (điện thoại dùng chung không ghi nhầm tên).
+ * ===================================================================== */
+var PKQ = { jobs: [], db: null, running: false, timer: null, ready: null };
+var PK = { list: null, dt: null, line: '', filter: 'TODO', q: '', draft: {}, thumbs: {}, extra: null, poll: null };
+
+function pkId_() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12); }
+function pkMe_() { return String((AUTH.me && AUTH.me.username) || '').toLowerCase(); }
+function pkMine_() { var u = pkMe_(); return PKQ.jobs.filter(function (j) { return j.user === u; }); }
+function pkqOpen_() {
+  if (PKQ.ready) return PKQ.ready;
+  PKQ.ready = new Promise(function (done) {
+    var rq; try { rq = indexedDB.open('backload-ship-queue', 1); } catch (e) { done(); return; }
+    rq.onupgradeneeded = function () { rq.result.createObjectStore('jobs', { keyPath: 'id' }); };
+    rq.onerror = function () { done(); }; // trình duyệt chặn lưu trữ: vẫn chạy bằng bộ nhớ, có cảnh báo khi rời trang
+    rq.onsuccess = function () {
+      PKQ.db = rq.result;
+      var all = PKQ.db.transaction('jobs').objectStore('jobs').getAll();
+      all.onsuccess = function () { PKQ.jobs = all.result.sort(function (a, b) { return a.at - b.at; }).concat(PKQ.jobs); done(); };
+      all.onerror = function () { done(); };
+    };
+  });
+  return PKQ.ready;
+}
+function pkqStore_(j, del) {
+  if (!PKQ.db) return;
+  try { var s = PKQ.db.transaction('jobs', 'readwrite').objectStore('jobs'); if (del) s.delete(j.id); else s.put(j); } catch (e) { console.warn('Lưu hàng chờ: ' + e.message); }
+}
+function pkqAdd_(action, data) {
+  var j = { id: pkId_(), at: Date.now() + PKQ.jobs.length / 1000, user: pkMe_(), action: action, data: data, tries: 0, error: '' };
+  PKQ.jobs.push(j); pkqStore_(j); pkqPaint_(); pkqRun_();
+}
+function pkqDrop_(j) { PKQ.jobs = PKQ.jobs.filter(function (x) { return x !== j; }); pkqStore_(j, true); }
+function pkqRun_() {
+  if (PKQ.running || !AUTH.me) return;
+  var j = pkMine_().filter(function (x) { return !x.error; })[0]; if (!j) { pkqPaint_(); return; }
+  PKQ.running = true; clearTimeout(PKQ.timer); PKQ.timer = null; j.sending = true; pkqPaint_();
+  offCall_(j.action, j.data).then(function (r) {
+    j.sending = false; pkqDrop_(j); PKQ.running = false; pkqDone_(j, r); pkqRun_();
+  }, function (err) {
+    j.sending = false; PKQ.running = false; j.tries++;
+    var code = err && err.code;
+    if (!code || ['NETWORK', 'BUSY', 'SESSION_EXPIRED', 'PASSWORD_CHANGE_REQUIRED', 'DISABLED'].indexOf(code) >= 0) { // tạm thời: giữ lại, thử sau
+      pkqPaint_();
+      if (code === 'NETWORK' || code === 'BUSY' || !code) PKQ.timer = setTimeout(pkqRun_, Math.min(60000, 4000 * j.tries));
+      return;
+    }
+    if (j.action === 'ship.pack' || (j.action === 'ship.extra' && code === 'CONFLICT')) { // số liệu: báo, giữ số đã gõ ở ô nhập để xem lại
+      pkqDrop_(j);
+      // các lần lưu sau của cùng dòng dựa trên số cũ: bỏ theo, tránh đè lên số người khác vừa lưu
+      pkMine_().filter(function (x) { return x.action === 'ship.pack' && x.data.lineId === j.data.lineId; }).forEach(function (x) { j = x; pkqDrop_(x); });
+      if (j.action === 'ship.pack') PK.draft[j.data.lineId] = { qty: String(j.data.qty), issue: j.data.issue, note: j.data.note, boxNo: j.data.boxNo };
+      showToast(err.message, 'danger'); pkReload_();
+    } else { j.error = err.message || 'Không gửi được.'; pkqStore_(j); }
+    pkqPaint_(); pkqRun_();
+  });
+}
+/** Gửi xong một việc: cập nhật dòng / ảnh đang hiện; việc sau của cùng dòng dùng số phiên bản mới. */
+function pkqDone_(j, r) {
+  if ((j.action === 'ship.pack' || j.action === 'ship.extra') && r.lrev) pkMine_().forEach(function (x) { if (x.data.lineId === r.lineId && x.data.lrev !== undefined) { x.data.lrev = r.lrev; pkqStore_(x); } });
+  var c = PK.dt; if (!c || c.dtId !== j.data.dtId) return;
+  if (j.action === 'ship.photo') { PK.thumbs[r.photoId] = j.data.thumb; if (!c.photos.some(function (p) { return p.photoId === r.photoId; })) c.photos.push(r); }
+  else if (j.action === 'ship.photoRemove') c.photos = c.photos.filter(function (p) { return p.photoId !== r.photoId; });
+  else {
+    c.lines = c.lines.filter(function (l) { return l.lineId !== r.lineId || !r.removed; });
+    var i = c.lines.map(function (l) { return l.lineId; }).indexOf(r.lineId);
+    if (r.removed) { /* đã rút */ } else if (i >= 0) { r.otherDt = c.lines[i].otherDt; c.lines[i] = r; } else c.lines.push(r);
+    pkOverlay_();
+  }
+  pkPaint_();
+}
+/** Số chưa gửi xong vẫn hiện như đã lưu trên máy này. */
+function pkOverlay_() {
+  var c = PK.dt; if (!c) return;
+  pkMine_().forEach(function (j) {
+    if (j.data.dtId !== c.dtId || j.error) return;
+    var l = c.lines.filter(function (x) { return x.lineId === j.data.lineId; })[0];
+    if (j.action === 'ship.pack' && l) { l.packQty = j.data.qty; l.issue = j.data.issue; l.packNote = j.data.note; l.boxNo = j.data.boxNo; l.decision = ''; l.packedBy = l.packedBy || pkMe_(); }
+    if (j.action === 'ship.extra' && !j.data.withdraw && !l) c.lines.push({ lineId: j.data.lineId, lineNo: 9999, source: 'EXTRA', itemCode: j.data.itemCode, description: j.data.description, unit: j.data.unit, dtQty: '', packQty: j.data.qty, packNote: j.data.note, boxNo: j.data.boxNo, issue: '', decision: '', bin: '', packedBy: pkMe_(), lrev: 1 });
+  });
+}
+function pkqPaint_() {
+  var el = document.getElementById('pkQueue'), mine = pkMine_(), bad = mine.filter(function (j) { return j.error; }), n = mine.length - bad.length; if (!el) return;
+  var ph = mine.filter(function (j) { return !j.error && j.action === 'ship.photo'; }).length, wait = mine.some(function (j) { return !j.error && j.tries && !j.sending; });
+  el.innerHTML = (n ? '<div class="pk-q" role="status">' + (wait ? 'Chưa có mạng, còn chờ gửi: ' : 'Đang gửi ') + [ph ? ph + ' ảnh' : '', n - ph ? (n - ph) + ' lần lưu' : ''].filter(Boolean).join(', ') + '. Bạn cứ làm tiếp.' + (wait ? ' <a href="#" onclick="pkqRun_();return false">Gửi ngay</a>' : '') + '</div>' : '') +
+    (bad.length ? '<div class="pk-q er" role="alert">' + bad.length + ' mục không gửi được: ' + offE_(bad[0].error) + '<br><button type="button" class="btn btn-sm btn-outline-danger mt-1 me-2" onclick="pkqRetry_()">Thử lại</button><button type="button" class="btn btn-sm btn-link text-danger mt-1" onclick="pkqForget_()">Bỏ các mục này</button></div>' : '');
+}
+function pkqRetry_() { pkMine_().forEach(function (j) { if (j.error) { j.error = ''; pkqStore_(j); } }); pkqRun_(); }
+function pkqForget_() {
+  var bad = pkMine_().filter(function (j) { return j.error; });
+  if (!confirm('Bỏ ' + bad.length + ' mục chưa gửi được? Ảnh trong các mục này sẽ mất.')) return;
+  bad.forEach(pkqDrop_); pkqPaint_(); pkPaint_();
+}
+window.addEventListener('online', function () { pkqRun_(); });
+window.addEventListener('beforeunload', function (e) { if (!PKQ.db && PKQ.jobs.length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------------- Danh sách chuyến ---------------- */
+function pkStart_() { // mở màn hình lần đầu sau đăng nhập: gửi nốt việc còn chờ
+  pkqOpen_().then(function () { pkqRun_(); });
+  offCall_('ship.list').then(function (l) { offSetCnt_('offCntPack', l.filter(function (d) { return d.status === 'PACKING' && d.progress.todo > 0; }).length); }).catch(function () {});
+}
+function pkClose_() { PK.dt = null; PK.line = ''; PK.extra = null; clearInterval(PK.poll); PK.poll = null; }
+function pkRenderTrips_() {
+  pkClose_(); offLoading_();
+  pkqOpen_().then(function () { return offCall_('ship.list'); }).then(function (list) {
+    if (OFF.tab !== 'pack' || PK.dt) return;
+    PK.list = list;
+    var open = list.filter(function (d) { return d.status === 'PACKING'; }), locked = list.filter(function (d) { return d.status === 'LOCKED'; });
+    offSetCnt_('offCntPack', open.filter(function (d) { return d.progress.todo > 0; }).length);
+    var card = function (d) {
+      var p = d.progress;
+      return '<div class="off-card" role="button" tabindex="0" onclick="pkOpen_(\'' + offE_(d.dtId) + '\')"><div class="d-flex justify-content-between gap-2"><div class="t">' + offE_(d.dtNo) + '</div><span class="off-st ' + (d.status === 'LOCKED' ? 'RECEIVED' : 'SENT') + '">' + offE_(d.statusLabel) + '</span></div>' +
+        '<div class="m">' + offE_(shVehicle_(d)) + (d.shipDate ? ' · đi ' + shDate_(d.shipDate) : '') + '</div><div class="pk-bar"><i style="width:' + (p.total ? Math.round(100 * p.done / p.total) : 0) + '%"></i></div>' +
+        '<div class="m">Đã đóng <b>' + p.done + '/' + p.total + '</b> dòng' + (p.wait ? ' · ' + p.wait + ' chờ LOG xử lý' : '') + '</div></div>';
+    };
+    document.getElementById('offBody').innerHTML = '<div id="pkQueue"></div>' + (open.length ? open.map(card).join('') : '<div class="text-muted py-3">Chưa có phiếu nào chờ đóng. LOG chuyển phiếu cho kho thì phiếu hiện ở đây.</div>') +
+      (locked.length ? '<div class="m text-muted mt-3 mb-2">Đã khóa, chờ giao</div>' + locked.map(card).join('') : '');
+    pkqPaint_();
+  }).catch(offFail_);
+}
+function pkOpen_(id, lineId) {
+  offLoading_(); offMsg_('');
+  pkqOpen_().then(function () { return offCall_('ship.get', { dtId: id }); }).then(function (d) {
+    if (!PK.dt || PK.dt.dtId !== d.dtId) { PK.draft = {}; PK.q = ''; PK.filter = d.progress.todo ? 'TODO' : 'ALL'; }
+    PK.dt = d; PK.line = lineId || ''; PK.extra = null; pkOverlay_(); pkRender_(); pkLoadThumbs_(); window.scrollTo(0, 0);
+    clearInterval(PK.poll); PK.poll = setInterval(function () { if (!document.hidden && document.body.classList.contains('offshore-open')) pkReload_(); }, 60000);
+  }).catch(offFail_);
+}
+/** Lấy số mới nhất của người khác; không đụng ô đang gõ. */
+function pkReload_() {
+  var id = PK.dt && PK.dt.dtId; if (!id) return Promise.resolve();
+  return offCall_('ship.get', { dtId: id }).then(function (d) { if (!PK.dt || PK.dt.dtId !== id) return; PK.dt = d; pkOverlay_(); pkPaint_(); pkLoadThumbs_(); }).catch(function () {});
+}
+function pkLoadThumbs_() {
+  var ids = PK.dt.photos.map(function (p) { return p.photoId; }).filter(function (x) { return PK.thumbs[x] === undefined; }).slice(0, 60);
+  if (!ids.length) return;
+  ids.forEach(function (x) { PK.thumbs[x] = ''; });
+  offCall_('ship.thumbs', { ids: ids }).then(function (r) { Object.keys(r).forEach(function (k) { PK.thumbs[k] = r[k]; }); if (PK.dt) { pkPaint_(); pkLoadThumbs_(); } }).catch(function () { ids.forEach(function (x) { delete PK.thumbs[x]; }); });
+}
+
+/* ---------------- Danh sách dòng ---------------- */
+function pkCan_() { return !!PK.dt && PK.dt.status === 'PACKING' && authHas('SHIP_PACK'); }
+function pkLine_(id) { return PK.dt.lines.filter(function (l) { return l.lineId === id; })[0]; }
+function pkSort_(a, b) { return (a.source === 'EXTRA') - (b.source === 'EXTRA') || String(a.bin || '~').localeCompare(String(b.bin || '~'), 'en', { numeric: true }) || a.lineNo - b.lineNo; }
+function pkGroup_(l) { var s = shipLineStatus(l); return s === 'TODO' ? 'TODO' : (s === 'REJECTED' || shipNeedsDecision(l) ? 'ISSUE' : 'DONE'); }
+function pkVisible_() {
+  var q = PK.q.trim().toLowerCase();
+  return PK.dt.lines.filter(function (l) { return shipLineStatus(l) !== 'NONE' && (q ? (l.itemCode + ' ' + l.description + ' ' + (l.pnSn || '') + ' ' + l.bin).toLowerCase().indexOf(q) >= 0 : (PK.filter === 'ALL' || pkGroup_(l) === PK.filter)); }).sort(pkSort_);
+}
+function pkPending_(lineId, kind) { return pkMine_().filter(function (j) { return j.action === 'ship.photo' && j.data.dtId === PK.dt.dtId && (kind === 'PACKING' ? j.data.kind === 'PACKING' : j.data.lineId === lineId && j.data.kind === 'ITEM'); }); }
+function pkPhotos_(lineId, kind) { var gone = pkMine_().filter(function (j) { return j.action === 'ship.photoRemove'; }).map(function (j) { return j.data.photoId; }); return PK.dt.photos.filter(function (p) { return p.kind === kind && (kind === 'PACKING' || p.lineId === lineId) && gone.indexOf(p.photoId) < 0; }); }
+function pkTag_(l) {
+  var s = shipLineStatus(l), cls = { TODO: 'sh-no', OK: 'sh-ok', DIFF: 'sh-wa', MISSING: 'sh-er', ISSUE: 'sh-er', EXTRA: 'sh-in', REJECTED: 'sh-er', MOVED: 'sh-no', NONE: 'sh-no' }[s], n = l.photoN;
+  var t = '<span class="sh-t ' + cls + '">' + SHIP_LINE_ST[s] + '</span>';
+  if (l.decision && s !== 'MOVED' && s !== 'REJECTED') t += '<span class="sh-t sh-ok">LOG đã xử lý</span>';
+  if (shipOutQty(l) > 0 && !n && !l.noPhotoReason) t += '<span class="sh-t sh-wa">Thiếu ảnh</span>';
+  if (l.otherDt) t += '<span class="sh-t sh-wa">Cũng có trong ' + offE_(l.otherDt) + '</span>';
+  return t;
+}
+function pkRowHtml_(l) {
+  l.photoN = pkPhotos_(l.lineId, 'ITEM').length + pkPending_(l.lineId, 'ITEM').length;
+  var s = shipLineStatus(l), cls = s === 'OK' ? 'ok' : (['MISSING', 'ISSUE', 'REJECTED'].indexOf(s) >= 0 ? 'er' : (s === 'DIFF' || s === 'EXTRA' ? 'wa' : ''));
+  return '<button type="button" class="pk-row ' + cls + '" onclick="pkGo_(\'' + offE_(l.lineId) + '\')"><span class="d"><b>' + offE_(l.itemCode || 'Không mã') + '</b> <span class="text-muted small">' + (l.bin ? 'Bin ' + offE_(l.bin) : '') + '</span><span class="m">' + offE_(l.description) + '</span>' + pkTag_(l) + '</span>' +
+    '<span class="q">' + (l.source === 'EXTRA' ? offE_(l.packQty) : (l.packQty === '' ? offE_(l.dtQty) : offE_(l.packQty) + '/' + offE_(l.dtQty))) + ' ' + offE_(l.unit) + '<small>' + (l.photoN ? '<i class="ti ti-camera"></i> ' + l.photoN : '') + '</small></span></button>';
+}
+function pkProg_() {
+  var pc = {}; PK.dt.lines.forEach(function (l) { pc[l.lineId] = pkPhotos_(l.lineId, 'ITEM').length + pkPending_(l.lineId, 'ITEM').length; });
+  return shipProgress(PK.dt.lines, pc);
+}
+function pkListHtml_() {
+  var rows = pkVisible_(), n = { TODO: 0, ISSUE: 0, DONE: 0 }; PK.dt.lines.forEach(function (l) { if (shipLineStatus(l) !== 'NONE') n[pkGroup_(l)]++; });
+  var f = function (k, t, c) { return '<button type="button" class="' + (PK.filter === k && !PK.q.trim() ? 'active' : '') + '" onclick="PK.filter=\'' + k + '\';PK.q=\'\';pkRender_()">' + t + ' <b>' + c + '</b></button>'; };
+  return '<div class="pk-filter">' + f('TODO', 'Chưa đóng', n.TODO) + f('ISSUE', 'Vấn đề', n.ISSUE) + f('DONE', 'Xong', n.DONE) + f('ALL', 'Tất cả', n.TODO + n.ISSUE + n.DONE) + '</div>' +
+    (rows.length ? rows.map(pkRowHtml_).join('') : '<div class="text-muted py-3 text-center">' + (PK.q.trim() ? 'Không có dòng khớp. Nếu hàng không nằm trong phiếu, bấm Thêm hàng ngoài danh sách.' : (PK.filter === 'TODO' ? 'Đã đóng hết các dòng.' : 'Không có dòng nào.')) + '</div>');
+}
+function pkHeadHtml_() {
+  var d = PK.dt, p = pkProg_();
+  return '<div class="d-flex justify-content-between align-items-start gap-2"><div><button type="button" class="btn btn-sm btn-link px-0" onclick="pkRenderTrips_()"><i class="ti ti-arrow-left"></i> Chọn chuyến</button><div class="t" style="font-weight:700">' + offE_(d.dtNo) + ' · ' + offE_(shVehicle_(d)) + '</div></div>' +
+    '<button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Tải lại" onclick="pkReload_()"><i class="ti ti-refresh"></i></button></div>' +
+    '<div class="pk-bar"><i style="width:' + (p.total ? Math.round(100 * p.done / p.total) : 0) + '%"></i></div><div class="small text-muted mb-2">Hoàn thành <b>' + p.done + '/' + p.total + '</b> dòng' + (p.wait ? ' · ' + p.wait + ' chờ LOG xử lý' : '') + (p.noPhoto ? ' · ' + p.noPhoto + ' thiếu ảnh' : '') + '</div>' +
+    (d.status !== 'PACKING' ? '<div class="alert alert-secondary py-2">Phiếu ' + offE_(d.statusLabel).toLowerCase() + ', chỉ xem.</div>' : (d.unlockReason ? '<div class="alert alert-warning py-2">LOG đã mở khóa: ' + offE_(d.unlockReason) + '</div>' : ''));
+}
+/** Vẽ cả màn hình. */
+function pkRender_() {
+  if (!PK.dt) return;
+  var b = document.getElementById('offBody');
+  if (PK.extra) b.innerHTML = '<div id="pkQueue"></div>' + pkExtraHtml_();
+  else if (PK.line && pkLine_(PK.line)) { b.innerHTML = '<div id="pkQueue"></div><div id="pkHead">' + pkHeadHtml_() + '</div><div id="pkCard">' + pkCardHtml_(pkLine_(PK.line)) + '</div>'; pkSwipe_(); }
+  else {
+    PK.line = '';
+    b.innerHTML = '<div id="pkQueue"></div><div id="pkHead">' + pkHeadHtml_() + '</div><input class="form-control" id="pkFind" inputmode="search" placeholder="Gõ Item code, mô tả hoặc Bin" value="' + offE_(PK.q) + '" oninput="PK.q=this.value;document.getElementById(\'pkList\').innerHTML=pkListHtml_()">' +
+      '<div id="pkList">' + pkListHtml_() + '</div>' + (pkCan_() ? '<button type="button" class="btn btn-outline-primary w-100 my-2" onclick="pkExtraNew_()"><i class="ti ti-plus"></i> Thêm hàng ngoài danh sách</button>' : '') +
+      '<div class="off-card mt-2"><b>Ảnh chung của chuyến</b><div class="m">Ảnh kiện, pallet, container.</div><div id="pkPhP">' + pkPhotoHtml_('', 'PACKING') + '</div></div>';
+  }
+  pkqPaint_();
+}
+/** Cập nhật số liệu mà không vẽ lại ô đang gõ. */
+function pkPaint_() {
+  if (!PK.dt || !document.getElementById('pkQueue')) return;
+  pkqPaint_(); if (PK.extra) return;
+  var set = function (id, h) { var e = document.getElementById(id); if (e) e.innerHTML = h; };
+  set('pkHead', pkHeadHtml_());
+  if (PK.line) {
+    var l = pkLine_(PK.line); if (!l) { showToast('LOG vừa bỏ dòng này khỏi phiếu.', 'warning'); pkRender_(); return; }
+    set('pkPh', pkPhotoHtml_(l.lineId, 'ITEM')); set('pkInfo', pkInfoHtml_(l));
+    var a = document.activeElement, card = document.getElementById('pkCard');
+    if (!PK.draft[l.lineId] && !(a && card && card.contains(a) && a.tagName === 'INPUT')) { card.innerHTML = pkCardHtml_(l); pkSwipe_(); }
+  } else { set('pkList', pkListHtml_()); set('pkPhP', pkPhotoHtml_('', 'PACKING')); }
+}
+
+/* ---------------- Một dòng hàng ---------------- */
+function pkGo_(id) { PK.line = id; pkRender_(); window.scrollTo(0, 0); document.getElementById('offshorePortal').scrollTop = 0; }
+function pkStep_(k) {
+  var all = PK.dt.lines.filter(function (l) { return shipLineStatus(l) !== 'NONE'; }).sort(pkSort_), i = all.map(function (l) { return l.lineId; }).indexOf(PK.line);
+  if (all[i + k]) pkGo_(all[i + k].lineId);
+}
+function pkNextTodo_() {
+  var all = PK.dt.lines.filter(function (l) { return shipLineStatus(l) !== 'NONE'; }).sort(pkSort_), i = all.map(function (l) { return l.lineId; }).indexOf(PK.line);
+  var n = all.slice(i + 1).concat(all.slice(0, i)).filter(function (l) { return shipLineStatus(l) === 'TODO'; })[0];
+  if (n) pkGo_(n.lineId); else { PK.line = ''; PK.filter = 'ALL'; pkRender_(); showToast('Đã đóng hết các dòng của phiếu.', 'success'); }
+}
+function pkDraft_(l) { return PK.draft[l.lineId] || { qty: l.packQty === '' ? '' : String(l.packQty), issue: l.issue || '', note: l.packNote || '', boxNo: l.boxNo || '' }; }
+function pkEdit_(f, v) { var l = pkLine_(PK.line), d = PK.draft[l.lineId] = Object.assign({}, pkDraft_(l)); d[f] = v; }
+function pkInfoHtml_(l) {
+  l.photoN = pkPhotos_(l.lineId, 'ITEM').length + pkPending_(l.lineId, 'ITEM').length;
+  var s = shipLineStatus(l), note = '';
+  if (s === 'REJECTED') note = '<div class="alert alert-danger py-2 my-2"><b>Không gửi: lấy hàng ra khỏi kiện.</b> ' + offE_(l.decisionReason) + '</div>';
+  else if (s === 'MOVED') note = '<div class="alert alert-warning py-2 my-2"><b>Chuyển chuyến sau: không xếp vào chuyến này.</b> ' + offE_(l.decisionReason) + '</div>';
+  else if (s === 'TODO' && l.decisionReason) note = '<div class="alert alert-warning py-2 my-2">' + offE_(l.decisionReason) + '</div>';
+  return pkTag_(l) + (l.packedBy ? '<div class="small text-muted">' + (l.source === 'EXTRA' ? 'Thêm bởi ' : 'Đang lưu <b>' + offE_(l.packQty) + ' ' + offE_(l.unit) + '</b> · ') + offE_(l.packedBy) + (l.packedAt ? ' · ' + offDate_(l.packedAt) : '') + '</div>' : '') + note;
+}
+function pkCardHtml_(l) {
+  var s = shipLineStatus(l), ro = !pkCan_() || s === 'MOVED' || (l.source === 'EXTRA'), d = pkDraft_(l), u = offE_(l.unit);
+  var all = PK.dt.lines.filter(function (x) { return shipLineStatus(x) !== 'NONE'; }).sort(pkSort_), i = all.map(function (x) { return x.lineId; }).indexOf(l.lineId);
+  var kv = [['Bin', l.bin], ['PN/SN', l.pnSn], ['Packing note', l.packingNote], ['Remark', l.remark]].filter(function (x) { return x[1]; }).map(function (x) { return '<div class="small"><span class="text-muted">' + x[0] + ':</span> ' + offE_(x[1]) + '</div>'; }).join('');
+  var mineX = l.source === 'EXTRA' && pkCan_() && !l.decision && (l.packedBy === pkMe_() || authHas('SHIP_EDIT') || !l.packedAt);
+  return '<div class="off-card" id="pkSwipe"><div class="d-flex justify-content-between align-items-start"><span class="pk-code">' + offE_(l.itemCode || 'Không mã') + '</span><span class="pk-need">' + (l.source === 'EXTRA' ? offE_(l.packQty) : offE_(l.dtQty)) + ' ' + u + '</span></div>' +
+    '<div class="my-1">' + offE_(l.description) + '</div>' + kv + '<div id="pkInfo" class="mt-1">' + pkInfoHtml_(l) + '</div>' +
+    (ro ? (l.source === 'EXTRA' ? '<div class="small mt-1"><span class="text-muted">Lý do thêm:</span> ' + offE_(l.packNote) + '</div>' : '')
+      : '<label class="form-label small mt-2 mb-1" for="pkQty">Số thực đóng *</label><div class="d-flex gap-2"><input class="form-control pk-in" id="pkQty" inputmode="decimal" autocomplete="off" value="' + offE_(d.qty) + '" oninput="pkEdit_(\'qty\',this.value)"><button type="button" class="btn btn-outline-success text-nowrap" onclick="pkFull_()">Đủ <b>' + offE_(l.dtQty) + ' ' + u + '</b></button></div>' +
+        '<label class="form-label small mt-2 mb-1" for="pkBox">Kiện số</label><input class="form-control" id="pkBox" autocomplete="off" placeholder="Ví dụ: BOX 8" value="' + offE_(d.boxNo) + '" oninput="pkEdit_(\'boxNo\',this.value)">' +
+        (d.issue ? '<label class="form-label small mt-2 mb-1" for="pkIssue">Vấn đề *</label><select class="form-select" id="pkIssue" onchange="pkIssue_(this.value)">' + Object.keys(SHIP_ISSUES).map(function (k) { return '<option value="' + k + '"' + (d.issue === k ? ' selected' : '') + '>' + SHIP_ISSUES[k] + '</option>'; }).join('') + '<option value="">Không còn vấn đề</option></select>' : '') +
+        (d.issue || d.note ? '<label class="form-label small mt-2 mb-1" for="pkNote">Ghi chú' + (d.issue === 'WRONG' ? ' *' : '') + '</label><input class="form-control" id="pkNote" value="' + offE_(d.note) + '" oninput="pkEdit_(\'note\',this.value)">' : '')) +
+    '<div id="pkPh">' + pkPhotoHtml_(l.lineId, 'ITEM') + '</div>' +
+    (ro || d.issue ? '' : '<button type="button" class="btn btn-sm btn-link text-danger px-0" onclick="pkIssue_(\'NOT_FOUND\')"><i class="ti ti-alert-triangle"></i> Báo vấn đề</button>') +
+    (mineX ? '<div class="d-flex gap-2"><button type="button" class="btn btn-outline-secondary flex-fill" onclick="pkExtraEdit_()">Sửa</button><button type="button" class="btn btn-outline-danger flex-fill" onclick="pkExtraWithdraw_()">Rút lại</button></div>' : '') + '</div>' +
+    '<div class="pk-foot">' + (ro ? '' : '<button type="button" class="btn btn-primary btn-lg w-100 mb-2" onclick="pkSave_()">Lưu, sang dòng tiếp</button>') +
+      '<div class="cnt-nav mb-0"><button type="button" class="btn btn-outline-secondary" onclick="pkStep_(-1)"' + (i <= 0 ? ' disabled' : '') + '><i class="ti ti-chevron-left"></i> Trước</button><button type="button" class="btn btn-outline-secondary" onclick="PK.line=\'\';pkRender_()"><i class="ti ti-list"></i> ' + (i + 1) + '/' + all.length + '</button><button type="button" class="btn btn-outline-secondary" onclick="pkStep_(1)"' + (i >= all.length - 1 ? ' disabled' : '') + '>Tiếp <i class="ti ti-chevron-right"></i></button></div></div>';
+}
+function pkFull_() { var l = pkLine_(PK.line); pkEdit_('qty', String(l.dtQty)); document.getElementById('pkQty').value = l.dtQty; }
+function pkIssue_(v) { pkEdit_('issue', v); if (v === 'NOT_FOUND') pkEdit_('qty', '0'); pkCardRedraw_(); }
+function pkCardRedraw_() { document.getElementById('pkCard').innerHTML = pkCardHtml_(pkLine_(PK.line)); pkSwipe_(); }
+function pkSave_() {
+  var l = pkLine_(PK.line), d = pkDraft_(l), qty = corNum(d.qty), why = shipPackProblem({ qty: qty === '' ? null : qty, issue: d.issue, note: d.note });
+  if (why) { showToast(why, 'warning'); var q = document.getElementById('pkQty'); if (q) q.focus(); return; }
+  if (qty > Number(l.dtQty) && !confirm('Số đóng ' + qty + ' ' + l.unit + ' nhiều hơn phiếu (' + l.dtQty + '). Vẫn lưu?')) return;
+  delete PK.draft[l.lineId];
+  pkqAdd_('ship.pack', { dtId: PK.dt.dtId, lineId: l.lineId, lrev: l.lrev, opId: pkId_(), qty: qty, issue: d.issue, note: d.note.trim(), boxNo: d.boxNo.trim() });
+  pkOverlay_();
+  if (qty > 0 && !pkPhotos_(l.lineId, 'ITEM').length && !pkPending_(l.lineId, 'ITEM').length) showToast('Đã lưu ' + (l.itemCode || 'dòng này') + ', còn thiếu ảnh.', 'warning');
+  pkNextTodo_();
+}
+function pkSwipe_() {
+  var el = document.getElementById('pkSwipe'), x0 = null, y0 = 0; if (!el) return;
+  el.addEventListener('touchstart', function (e) { var t = e.touches[0], tag = e.target.tagName; x0 = e.touches.length > 1 || /^(INPUT|SELECT|TEXTAREA)$/.test(tag) || t.clientX < 30 || t.clientX > window.innerWidth - 30 ? null : t.clientX; y0 = t.clientY; }, { passive: true });
+  el.addEventListener('touchend', function (e) { if (x0 === null) return; var t = e.changedTouches[0], dx = t.clientX - x0; x0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(t.clientY - y0)) pkStep_(dx < 0 ? 1 : -1); }, { passive: true });
+}
+
+/* ---------------- Ảnh ---------------- */
+function pkPhotoHtml_(lineId, kind) {
+  var c = pkCan_(), a = pkPhotos_(lineId, kind), w = pkPending_(lineId, kind), me = pkMe_(), ed = authHas('SHIP_EDIT'), l = lineId ? pkLine_(lineId) : null;
+  var add = c && !(l && ['REJECTED', 'MOVED'].indexOf(shipLineStatus(l)) >= 0) && (kind === 'PACKING' || a.length + w.length < SHIP_PHOTO_MAX);
+  var inp = function (cam) { return '<label class="btn btn-outline-primary flex-fill mb-0"><i class="ti ' + (cam ? 'ti-camera' : 'ti-photo') + '"></i> ' + (cam ? 'Chụp ảnh' : 'Chọn ảnh') + '<input type="file" accept="image/*" ' + (cam ? 'capture="environment"' : 'multiple') + ' class="d-none" onchange="pkShoot_(this,\'' + offE_(lineId) + '\',\'' + kind + '\')"></label>'; };
+  return '<div class="pk-ph">' + a.map(function (p, i) {
+    return '<div class="b">' + (PK.thumbs[p.photoId] ? '<img src="' + offE_(PK.thumbs[p.photoId]) + '" alt="' + offE_(p.name) + '" onclick="pkView_(\'' + offE_(lineId) + '\',\'' + kind + '\',' + i + ')">' : '<button type="button" class="btn btn-sm w-100 h-100" onclick="pkView_(\'' + offE_(lineId) + '\',\'' + kind + '\',' + i + ')">Ảnh ' + (i + 1) + '</button>') +
+      (c && (p.takenBy === me || ed) ? '<button type="button" class="x" aria-label="Bỏ ảnh" onclick="pkUnshoot_(\'' + offE_(p.photoId) + '\')">×</button>' : '') + '</div>';
+  }).join('') + w.map(function (j) { return '<div class="b"><img src="' + offE_(j.data.thumb) + '" alt="Ảnh chờ gửi"><span class="w' + (j.error ? ' er' : '') + '">' + (j.error ? 'Lỗi' : 'Chờ gửi') + '</span></div>'; }).join('') + '</div>' +
+    (add ? '<div class="d-flex gap-2 mb-2">' + inp(true) + inp(false) + '</div>' : '');
+}
+/** Ảnh nhỏ khoảng 240 px cho danh sách. */
+function pkThumb_(dataUrl) {
+  return new Promise(function (done) {
+    var im = new Image(); im.onerror = function () { done(''); };
+    im.onload = function () { var k = Math.min(1, 240 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); done(c.toDataURL('image/jpeg', 0.6)); };
+    im.src = dataUrl;
+  });
+}
+function pkShoot_(input, lineId, kind) {
+  var files = Array.prototype.slice.call(input.files || []), dtId = PK.dt.dtId; input.value = '';
+  if (kind === 'ITEM') { var room = SHIP_PHOTO_MAX - pkPhotos_(lineId, kind).length - pkPending_(lineId, kind).length; if (files.length > room) { showToast('Mỗi dòng tối đa ' + SHIP_PHOTO_MAX + ' ảnh.', 'warning'); files = files.slice(0, room); } }
+  return files.reduce(function (p, f) {
+    return p.then(function () { return compressImageAsync(f); }).then(function (big) {
+      if (!big) { showToast('Không đọc được ảnh ' + f.name + '. Hãy chụp lại.', 'danger'); return; }
+      return pkThumb_(big).then(function (th) { pkqAdd_('ship.photo', { dtId: dtId, lineId: lineId, kind: kind, clientId: pkId_(), base64: big, thumb: th }); pkPaint_(); });
+    });
+  }, Promise.resolve());
+}
+function pkUnshoot_(id) { if (!confirm('Bỏ ảnh này?')) return; pkqAdd_('ship.photoRemove', { dtId: PK.dt.dtId, photoId: id }); pkPaint_(); }
+/** Mở ảnh lớn: hiện ảnh nhỏ trước, ảnh lớn tải qua máy chủ (kiểm quyền). */
+function shipViewPhotos_(list, thumbs, i, call) {
+  openPhotoLightbox(list.map(function (p) {
+    return { src: thumbs[p.photoId] || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', caption: p.name, fileName: p.name, sub: p.takenBy + ' · ' + offDate_(p.takenAt), load: function () { return call('ship.photoGet', { photoId: p.photoId }).then(function (r) { return r.dataUrl; }); } };
+  }), i);
+}
+function pkView_(lineId, kind, i) { shipViewPhotos_(pkPhotos_(lineId, kind), PK.thumbs, i, offCall_); }
+
+/* ---------------- Hàng ngoài danh sách ---------------- */
+function pkExtraNew_() { var q = PK.q.trim(); PK.extra = { lineId: 'SDX-' + pkId_(), isNew: true, itemCode: /^\d{3,}$/.test(q) ? q : '', description: '', unit: '', qty: '', note: '', boxNo: '', photos: [], force: false }; pkRender_(); window.scrollTo(0, 0); }
+function pkExtraEdit_() { var l = pkLine_(PK.line); PK.extra = { lineId: l.lineId, lrev: l.lrev, itemCode: l.itemCode, description: l.description, unit: l.unit, qty: String(l.packQty), note: l.packNote, boxNo: l.boxNo, photos: [], force: true }; pkRender_(); }
+function pkExtraWithdraw_() {
+  var l = pkLine_(PK.line); if (!confirm('Rút lại ' + (l.itemCode || l.description.slice(0, 40)) + '? Nhớ lấy hàng ra khỏi kiện.')) return;
+  pkqAdd_('ship.extra', { dtId: PK.dt.dtId, lineId: l.lineId, lrev: l.lrev, opId: pkId_(), withdraw: true });
+  PK.dt.lines = PK.dt.lines.filter(function (x) { return x !== l; }); PK.line = ''; pkRender_();
+}
+function pkExtraHtml_() {
+  var x = PK.extra, f = function (k, label, attr, cls) { return '<div class="' + (cls || 'col-12') + '"><label class="form-label small mb-1" for="pkx_' + k + '">' + label + '</label><input class="form-control" id="pkx_' + k + '" autocomplete="off" value="' + offE_(x[k]) + '" ' + (attr || '') + ' oninput="PK.extra.' + k + '=this.value"></div>'; };
+  return '<button type="button" class="btn btn-sm btn-link px-0" onclick="PK.extra=null;pkRender_()"><i class="ti ti-arrow-left"></i> Quay lại</button><div class="off-card"><div class="t mb-1">' + (x.isNew ? 'Thêm hàng ngoài danh sách' : 'Sửa hàng ngoài danh sách') + '</div><div class="m mb-2">LOG Officer sẽ duyệt trước khi hàng vào phiếu.</div><div class="row g-2">' +
+    f('itemCode', 'Item code', 'inputmode="numeric" onchange="pkExtraDup_()"') + '<div class="col-12" id="pkxDup"></div>' + f('description', 'Mô tả (bắt buộc nếu không có mã)') + f('qty', 'Số lượng *', 'inputmode="decimal"', 'col-6') + f('unit', 'Đơn vị *', 'style="text-transform:uppercase"', 'col-6') + f('note', 'Lý do thêm *') + f('boxNo', 'Kiện số') + '</div>' +
+    (x.isNew ? '<div class="pk-ph" id="pkxPh">' + pkExtraPh_() + '</div><div class="d-flex gap-2 mb-2"><label class="btn btn-outline-primary flex-fill mb-0"><i class="ti ti-camera"></i> Chụp ảnh *<input type="file" accept="image/*" capture="environment" class="d-none" onchange="pkExtraShoot_(this)"></label><label class="btn btn-outline-primary flex-fill mb-0"><i class="ti ti-photo"></i> Chọn ảnh<input type="file" accept="image/*" multiple class="d-none" onchange="pkExtraShoot_(this)"></label></div>' : '') +
+    '<button type="button" class="btn btn-primary btn-lg w-100 mt-2" onclick="pkExtraSave_()">' + (x.isNew ? 'Gửi LOG duyệt' : 'Lưu') + '</button></div>';
+}
+function pkExtraPh_() { return PK.extra.photos.map(function (p, i) { return '<div class="b"><img src="' + offE_(p.thumb) + '" alt="Ảnh ' + (i + 1) + '"><button type="button" class="x" aria-label="Bỏ ảnh" onclick="PK.extra.photos.splice(' + i + ',1);document.getElementById(\'pkxPh\').innerHTML=pkExtraPh_()">×</button></div>'; }).join(''); }
+function pkExtraShoot_(input) {
+  var files = Array.prototype.slice.call(input.files || []), x = PK.extra; input.value = '';
+  files.slice(0, SHIP_PHOTO_MAX - x.photos.length).reduce(function (p, f) {
+    return p.then(function () { return compressImageAsync(f); }).then(function (big) { if (!big) { showToast('Không đọc được ảnh. Hãy chụp lại.', 'danger'); return; } return pkThumb_(big).then(function (th) { x.photos.push({ base64: big, thumb: th }); var el = document.getElementById('pkxPh'); if (el && PK.extra === x) el.innerHTML = pkExtraPh_(); }); });
+  }, Promise.resolve());
+}
+/** Mã đã có trong phiếu: đưa tới dòng đó, vẫn cho thêm dòng riêng. */
+function pkExtraDup_() {
+  var x = PK.extra, code = x.itemCode.trim().toUpperCase(), el = document.getElementById('pkxDup'), l = code && PK.dt.lines.filter(function (y) { return y.lineId !== x.lineId && y.itemCode.toUpperCase() === code; })[0];
+  el.innerHTML = l && !x.force ? '<div class="alert alert-warning py-2 mb-0"><b>' + offE_(l.itemCode) + '</b> đã có trong phiếu: ' + offE_(l.dtQty) + ' ' + offE_(l.unit) + '.<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-sm btn-primary" onclick="PK.extra=null;pkGo_(\'' + offE_(l.lineId) + '\')">Mở dòng đó</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="PK.extra.force=true;pkExtraDup_()">Vẫn thêm dòng riêng</button></div></div>' : '';
+  return !!l && !x.force;
+}
+function pkExtraSave_() {
+  var x = PK.extra, p = { itemCode: x.itemCode.trim(), description: x.description.trim(), unit: x.unit.trim().toUpperCase(), qty: corNum(x.qty), note: x.note.trim() }, why = shipExtraProblem(p);
+  if (!why && x.isNew && !x.photos.length) why = 'Chụp ít nhất 1 ảnh.';
+  if (pkExtraDup_()) why = 'Mã này đã có trong phiếu. Chọn mở dòng đó hoặc vẫn thêm dòng riêng.';
+  if (why) { showToast(why, 'warning'); return; }
+  pkqAdd_('ship.extra', Object.assign({ dtId: PK.dt.dtId, lineId: x.lineId, opId: pkId_(), boxNo: x.boxNo.trim(), force: x.force }, x.isNew ? {} : { lrev: x.lrev }, p));
+  x.photos.forEach(function (ph) { pkqAdd_('ship.photo', { dtId: PK.dt.dtId, lineId: x.lineId, kind: 'ITEM', clientId: pkId_(), base64: ph.base64, thumb: ph.thumb }); });
+  PK.extra = null; PK.line = ''; PK.q = ''; PK.filter = 'ISSUE'; pkOverlay_(); pkRender_(); window.scrollTo(0, 0);
+  showToast('Đã gửi LOG duyệt.', 'success');
+}
 </script>
 
 <style>
