@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261225082305","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261227083058","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -282,7 +282,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.10.0";
+  var ENV_VERSION = "6.11.0";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -868,13 +868,14 @@ function adminTempHtml_(username, tempPassword, note) {
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#inventoryTab" type="button" role="tab" title="Tồn kho"><i class="ti ti-packages"></i><span>Tồn kho</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#inboundTab" type="button" role="tab" title="Nhập kho"><i class="ti ti-package-import"></i><span>Nhập kho</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#outboundTab" type="button" role="tab" title="Xuất kho"><i class="ti ti-package-export"></i><span>Xuất kho</span></button>
+      <button class="nav-link need-SHIP_VIEW" data-bs-toggle="tab" data-bs-target="#shipmentTab" type="button" role="tab" title="Hàng đi biển"><i class="ti ti-ship"></i><span>Hàng đi biển</span></button>
       <button class="nav-link need-APPROVAL" id="navApproval" type="button" title="Duyệt &amp; đề xuất" onclick="openApprovals_()"><i class="ti ti-checklist"></i><span>Duyệt &amp; đề xuất</span><span class="ap-cnt d-none"></span></button>
       <div class="side-group">Tra cứu</div>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#searchTab" type="button" role="tab" title="Tra cứu & Lịch sử"><i class="ti ti-search"></i><span>Tra cứu & Lịch sử</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
       <button class="nav-link need-PIC_MANAGE" type="button" title="Danh bạ PIC" onclick="openPicDirectory_()"><i class="ti ti-address-book"></i><span>Danh bạ PIC</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.10.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.11.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -1190,6 +1191,9 @@ function adminTempHtml_(username, tempPassword, note) {
     <div class="row g-3"><div class="col-md-4"><label class="form-label small-label">Delivered by</label><input id="outDeliveredBy" class="form-control"></div><div class="col-md-4"><label class="form-label small-label">Title</label><input id="outDeliveredTitle" class="form-control"></div><div class="col-md-4"><label class="form-label small-label">Delivered Date</label><input id="outDeliveredDate" type="date" class="form-control"></div><div class="col-md-4"><label class="form-label small-label">Received by</label><input id="outReceivedBy" class="form-control"></div><div class="col-md-4"><label class="form-label small-label">Title</label><input id="outReceivedTitle" class="form-control"></div><div class="col-md-4"><label class="form-label small-label">Received Date</label><input id="outReceivedDate" type="date" class="form-control"></div></div>
   </div>
 </section>
+        <!-- 6.11.0 Phần 1A — Hàng đi biển: phiếu DT từ COR (docs/decisions/6110_Hang_di_bien.md). Nội dung do JS_Shipment vẽ. -->
+<section class="tab-pane fade" id="shipmentTab"><div id="shipRoot"></div></section>
+
         <section class="tab-pane fade" id="searchTab">
   <div class="app-card p-3 mb-3"><h5 class="mb-3">Tra cứu nhanh</h5><div class="input-group"><input id="searchKeyword" class="form-control" placeholder="Từ khóa..."><button class="btn btn-primary px-4" onclick="runSearch()">Tìm kiếm</button></div></div>
   <div id="searchDocCards"></div>
@@ -3915,6 +3919,206 @@ if (typeof module !== 'undefined') module.exports = {
   RETURN_TO_OFFSHORE_TYPE: RETURN_TO_OFFSHORE_TYPE, mtnEditable: mtnEditable, mtnProblem: mtnProblem, responseProblem: responseProblem,
   MTN_PENDING_CRIT_DAYS: MTN_PENDING_CRIT_DAYS, daysBetweenIso: daysBetweenIso, mtnPendingSummary: mtnPendingSummary
 };
+
+</script>
+
+<script>
+// SINH TỰ ĐỘNG từ core/CorImport.js bởi tools/sync-ui-core.js — không sửa tay.
+/**
+ * Đọc file COR (Call Out Request) của giàn (6.11.0, docs/decisions/6110_Hang_di_bien.md mục 4).
+ * Logic thuần, chạy trong trình duyệt và Node. Giá (Unit Price, Line Amount, Estimated cost) KHÔNG BAO GIỜ có trong kết quả.
+ */
+var COR_COLS_ = { // tên cột đã rút gọn (chữ thường, bỏ ký tự lạ) → trường
+  prline: 'prLine', stockno: 'itemCode', description: 'description', oempart: 'pnSn', bdpoc: 'poRef', wono: 'woNo', unit: 'unit',
+  resrqty: 'corQty', binqty: 'binQty', bin: 'bin', lot: 'lot', remarks: 'packingNote'
+};
+var COR_NEED_ = { itemCode: 'Stock No.', description: 'Description', unit: 'Unit', corQty: 'Resr. Qty' };
+var COR_HEAD_ = { destination: 'destination', calloutno: 'corNo', orderedby: 'orderedBy', approvedby: 'approvedBy', ordereddate: 'orderedDate',
+  requireddate: 'requiredDate', contractno: 'contractNo', justifications: 'justification' };
+var COR_MONTHS_ = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function corText_(v) { return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim(); }
+function corKey_(v) { return corText_(v).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+/** Số: 5, "9,091.25" → số; trống hoặc không phải số → ''. */
+function corNum(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : '';
+  var t = corText_(v).replace(/,/g, '');
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : '';
+}
+
+/** Ngày: số sê-ri Excel, "15-Oct-26", "2026-10-15" → yyyy-mm-dd; không đọc được → ''. */
+function corDate(v) {
+  var p = function (n) { return (n < 10 ? '0' : '') + n; }, m;
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  var t = corText_(v);
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t))) return m[1] + '-' + m[2] + '-' + m[3];
+  if ((m = /^(\d{1,2})[-\/ ]([A-Za-z]{3})[a-z]*[-\/ ](\d{2}|\d{4})$/.exec(t))) {
+    var k = COR_MONTHS_.indexOf(m[2].toLowerCase());
+    if (k >= 0) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + p(k + 1) + '-' + p(Number(m[1]));
+  }
+  return '';
+}
+
+/** NA, N/A, trống → '' (hàng không có mã). */
+function corItemCode(v) { var t = corText_(v); return /^(n\s*\/?\s*a|-+|none)$/i.test(t) ? '' : t; }
+
+/** grid: mảng dòng × ô (giá trị thô của Excel). Trả { error } hoặc { header, lines }. */
+function corParse(grid) {
+  grid = grid || [];
+  var hr = -1, cols = {}, i, j;
+  for (i = 0; i < Math.min(grid.length, 40) && hr < 0; i++) {
+    var c = {};
+    for (j = 0; j < (grid[i] || []).length; j++) { var f = COR_COLS_[corKey_(grid[i][j])]; if (f && c[f] === undefined) c[f] = j; }
+    if (c.itemCode !== undefined && c.description !== undefined) { hr = i; cols = c; }
+  }
+  if (hr < 0) return { error: 'Không thấy dòng tiêu đề của COR (cần cột "Stock No." và "Description"). Kiểm tra lại file.' };
+  var miss = Object.keys(COR_NEED_).filter(function (f) { return cols[f] === undefined; });
+  if (miss.length) return { error: 'File COR thiếu cột: ' + miss.map(function (f) { return COR_NEED_[f]; }).join(', ') + '.' };
+
+  var header = {};
+  for (i = 0; i < hr; i++) {
+    var row = grid[i] || [];
+    for (j = 0; j < row.length; j++) {
+      var h = COR_HEAD_[corKey_(row[j])]; if (!h || header[h]) continue;
+      for (var k = j + 1; k <= j + 2 && k < row.length; k++) {
+        if (/:\s*$/.test(corText_(row[k])) || COR_HEAD_[corKey_(row[k])]) break; // gặp nhãn kế tiếp: ô giá trị đang trống
+        if (corText_(row[k])) { header[h] = /Date$/.test(h) ? corDate(row[k]) : corText_(row[k]); break; }
+      }
+    }
+  }
+  if (!header.corNo) return { error: 'Không thấy số COR (ô "Call Out No") trong file.' };
+  header.corNo = header.corNo.toUpperCase().replace(/\s+/g, '');
+
+  var lines = [], cell = function (r, f) { return cols[f] === undefined ? '' : r[cols[f]]; };
+  for (i = hr + 1; i < grid.length; i++) {
+    var r = grid[i] || [];
+    if (r.some(function (x) { return /^requestedby:?$/.test(corKey_(x)); })) break; // khối chữ ký cuối phiếu
+    var code = corItemCode(cell(r, 'itemCode')), desc = corText_(cell(r, 'description'));
+    if (!code && !desc) continue;
+    var lot = corText_(cell(r, 'lot')), pr = corText_(cell(r, 'prLine')), po = corText_(cell(r, 'poRef')), wo = corText_(cell(r, 'woNo'));
+    lines.push({ corNo: header.corNo, prLine: pr, corLineId: header.corNo + '#' + (pr || 'R' + (i + 1)), itemCode: code, description: desc,
+      pnSn: corText_(cell(r, 'pnSn')), unit: corText_(cell(r, 'unit')).toUpperCase(), corQty: corNum(cell(r, 'corQty')),
+      binQty: corNum(cell(r, 'binQty')), bin: corText_(cell(r, 'bin')), lot: lot === '0' ? '' : lot, refNo: po || wo,
+      packingNote: corText_(cell(r, 'packingNote')) });
+  }
+  if (!lines.length) return { error: 'File COR ' + header.corNo + ' không có dòng hàng nào.' };
+  var seen = {}; // PR Line trùng nhau trong một file: thêm hậu tố để mã dòng không đụng nhau
+  lines.forEach(function (l) { var id = l.corLineId; seen[id] = (seen[id] || 0) + 1; if (seen[id] > 1) l.corLineId = id + '.' + seen[id]; });
+  return { header: header, lines: lines };
+}
+
+/** H2: COR yêu cầu nhiều hơn tồn thì gợi ý số DT bằng tồn. */
+function corSuggestQty(l) {
+  if (l.corQty === '' || l.corQty === undefined) return '';
+  return (l.binQty !== '' && l.binQty !== undefined && l.binQty < l.corQty) ? Math.max(0, l.binQty) : l.corQty;
+}
+
+/** So COR sửa đổi với các dòng đang có trong DT (cùng số COR). Trả { added, changed:[{cur, next, fields}], removed }. */
+function corDiff(current, incoming) {
+  var byId = {}, used = {}, out = { added: [], changed: [], removed: [] };
+  (current || []).forEach(function (l) { if (l.corLineId) byId[l.corLineId] = l; });
+  (incoming || []).forEach(function (n) {
+    var c = byId[n.corLineId];
+    if (c && corText_(c.itemCode) !== corText_(n.itemCode)) c = null; // cùng PR Line nhưng đổi mã: coi là bỏ dòng cũ, thêm dòng mới
+    if (!c) { out.added.push(n); return; }
+    used[n.corLineId] = true;
+    var f = [];
+    if (String(c.corQty) !== String(n.corQty)) f.push('số lượng ' + (c.corQty === '' ? 'trống' : c.corQty) + ' → ' + (n.corQty === '' ? 'trống' : n.corQty));
+    if (n.unit && corText_(c.unit).toUpperCase() !== n.unit) // COR để trống mà LOG đã điền thì giữ của LOG
+      f.push('ĐVT ' + (c.unit || 'trống') + ' → ' + (n.unit || 'trống'));
+    if (f.length) out.changed.push({ cur: c, next: n, fields: f });
+  });
+  (current || []).forEach(function (l) { if (l.corLineId && !used[l.corLineId]) out.removed.push(l); });
+  return out;
+}
+
+if (typeof module !== 'undefined') module.exports = { corParse: corParse, corNum: corNum, corDate: corDate, corItemCode: corItemCode, corSuggestQty: corSuggestQty, corDiff: corDiff };
+
+</script>
+
+<script>
+// SINH TỰ ĐỘNG từ core/Shipment.js bởi tools/sync-ui-core.js — không sửa tay.
+/**
+ * Phiếu DT hàng đi biển (6.11.0, docs/decisions/6110_Hang_di_bien.md). Logic thuần dùng chung máy chủ và giao diện.
+ */
+var SHIP_STATUS = { DRAFT: 'Nháp', PACKING: 'Đang đóng', LOCKED: 'Đã khóa', DELIVERED: 'Đã giao', CANCELLED: 'Đã hủy' };
+var SHIP_VEHICLES = { VESSEL: 'Tàu', CHOPPER: 'Chopper' };
+var SHIP_MAX_LINES = 300;
+
+function shipT_(v) { return String(v === null || v === undefined ? '' : v).trim(); }
+function shipBlank_(v) { return v === '' || v === null || v === undefined; }
+
+/** Số DT kế tiếp dạng PQP-YYMMNN theo tháng của ngày isoDate. existing: mọi số đã dùng. */
+function shipNextNo(existing, isoDate) {
+  var pre = 'PQP-' + String(isoDate).slice(2, 4) + String(isoDate).slice(5, 7), max = 0;
+  (existing || []).forEach(function (n) {
+    var m = /^PQP-(\d{4})(\d{2,3})$/.exec(shipT_(n).toUpperCase().replace(/\s+/g, ''));
+    if (m && 'PQP-' + m[1] === pre) max = Math.max(max, Number(m[2]));
+  });
+  return pre + (max + 1 < 10 ? '0' : '') + (max + 1);
+}
+
+/** Các dấu cần LOG xem ở một dòng. all: mọi dòng của phiếu (để thấy trùng mã). */
+function shipLineFlags(l, all) {
+  var f = [], add = function (code, level, text) { f.push({ code: code, level: level, text: text }); };
+  if (!shipT_(l.itemCode) && !shipT_(l.description)) add('NO_DESC', 'er', 'Thiếu mã và mô tả');
+  if (shipBlank_(l.dtQty)) add('NO_QTY', 'er', 'Thiếu số lượng');
+  if (!shipT_(l.unit)) add('NO_UNIT', 'er', 'Thiếu đơn vị');
+  if (!shipBlank_(l.corQty) && !shipBlank_(l.binQty) && Number(l.binQty) < Number(l.corQty)) add('LOW', 'wa', 'Thiếu tồn: COR ' + l.corQty + ', tồn ' + l.binQty);
+  if (!shipBlank_(l.corQty) && !shipBlank_(l.dtQty) && Number(l.dtQty) !== Number(l.corQty)) add('DIFF', 'wa', 'Khác COR (' + l.corQty + ')');
+  if (/chopper|\bboat\b|\bnext\b|vessel|h[àa]i an/i.test(shipT_(l.packingNote))) add('VEHICLE', 'in', 'Xem lại phương tiện');
+  if (!shipT_(l.itemCode)) add('NO_CODE', 'in', 'Không có mã');
+  else if ((all || []).filter(function (x) { return shipT_(x.itemCode).toUpperCase() === shipT_(l.itemCode).toUpperCase(); }).length > 1) add('DUP', 'wa', 'Trùng mã');
+  if (!shipT_(l.corNo)) add('NOT_COR', 'in', 'Ngoài COR');
+  if (!shipT_(l.bin)) add('NO_BIN', 'no', 'Không có Bin');
+  return f;
+}
+/** Dòng LOG phải xem trước khi chuyển kho (không tính riêng "Không có Bin"). */
+function shipNeedsLook(flags) { return flags.some(function (x) { return x.level !== 'no'; }); }
+
+/** Lỗi của phiếu, '' nếu lưu được. full = true: đủ điều kiện chuyển kho đóng. */
+function shipProblem(h, lines, full) {
+  h = h || {}; lines = lines || [];
+  if (!/^[A-Z0-9][A-Z0-9\-\/]{2,29}$/.test(shipT_(h.dtNo))) return 'Số DT chưa đúng (ví dụ PQP-260101).';
+  if (!SHIP_VEHICLES[h.vehicleType]) return 'Chưa chọn phương tiện: Tàu hoặc Chopper.';
+  if (shipT_(h.shipDate) && !/^\d{4}-\d{2}-\d{2}$/.test(shipT_(h.shipDate))) return 'Ngày đi không hợp lệ.';
+  if (lines.length > SHIP_MAX_LINES) return 'Một phiếu DT tối đa ' + SHIP_MAX_LINES + ' dòng.';
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i], n = 'Dòng ' + (i + 1) + (shipT_(l.itemCode) ? ' (' + shipT_(l.itemCode) + ')' : '') + ': ';
+    if (!shipT_(l.itemCode) && !shipT_(l.description)) return n + 'cần Item code hoặc mô tả.';
+    if (!shipBlank_(l.dtQty) && !(typeof l.dtQty === 'number' && isFinite(l.dtQty) && l.dtQty >= 0)) return n + 'số lượng phải là số ≥ 0.';
+    if (full && shipBlank_(l.dtQty)) return n + 'chưa nhập số lượng.';
+    if (full && !shipT_(l.unit)) return n + 'chưa nhập đơn vị.';
+  }
+  if (!full) return '';
+  if (!shipT_(h.shipDate)) return 'Chưa nhập ngày đi.';
+  if (h.vehicleType === 'VESSEL' && !shipT_(h.vehicleName)) return 'Chưa nhập tên tàu.';
+  if (!shipT_(h.destination)) return 'Chưa nhập điểm đến.';
+  if (!lines.some(function (x) { return Number(x.dtQty) > 0; })) return 'Phiếu chưa có dòng nào có số lượng để gửi.';
+  return '';
+}
+
+function shipVehicleText(h) { return h.vehicleType === 'VESSEL' ? 'M/V ' + shipT_(h.vehicleName).replace(/^M\/V\s*/i, '') : ('Chopper ' + shipT_(h.vehicleName)).trim(); }
+
+/** Danh sách số COR viết gọn như trên DT đang dùng: số sau chỉ ghi phần đuôi. */
+function shipCorText(nos) {
+  var list = (nos || []).filter(Boolean), first = list[0] || '', pre = first.replace(/\d+$/, '');
+  return list.map(function (n, i) { return i && pre && n.indexOf(pre) === 0 ? n.slice(pre.length) : n; }).join(' & ');
+}
+
+/** Dòng in trên DT: chỉ dòng có gửi (H4), đánh số liền nhau. Nhiều COR thì ghi số COR ở Remark như mẫu đang dùng. */
+function shipPrintLines(lines, corNos) {
+  var many = (corNos || []).length > 1;
+  return (lines || []).filter(function (l) { return Number(l.dtQty) > 0; }).map(function (l, i) {
+    return { no: i + 1, itemCode: shipT_(l.itemCode) || 'N/A', description: shipT_(l.description), pnSn: shipT_(l.pnSn), unit: shipT_(l.unit), qty: Number(l.dtQty),
+      binQty: shipBlank_(l.binQty) ? '' : Number(l.binQty), bin: shipT_(l.bin), refNo: shipT_(l.refNo), packingNote: shipT_(l.packingNote),
+      remark: [many ? shipT_(l.corNo) : '', shipT_(l.remark)].filter(Boolean).join(' · ') };
+  });
+}
+
+if (typeof module !== 'undefined') module.exports = { SHIP_STATUS: SHIP_STATUS, SHIP_VEHICLES: SHIP_VEHICLES, SHIP_MAX_LINES: SHIP_MAX_LINES, shipNextNo: shipNextNo,
+  shipLineFlags: shipLineFlags, shipNeedsLook: shipNeedsLook, shipProblem: shipProblem, shipVehicleText: shipVehicleText, shipCorText: shipCorText, shipPrintLines: shipPrintLines };
 
 </script>
 
@@ -9167,6 +9371,326 @@ function trkMyOpenMtn_(mtnNo) {
 }
 </script>
 
+<!-- 6.11.0 Phần 1A (docs/decisions/6110_Hang_di_bien.md, duyệt 27/12/2026): nhập COR, lập phiếu DT, in và tải Excel. -->
+<style>
+  body:not(.perm-SHIP_VIEW) .need-SHIP_VIEW { display: none !important; }
+  .sh-t { display: inline-block; border-radius: 5px; padding: 1px 7px; font-size: 12px; font-weight: 600; margin: 1px 3px 1px 0; }
+  .sh-ok { background: #D1FAE5; color: #047857; } .sh-wa { background: #FEF3C7; color: #92400E; } .sh-er { background: #FEE2E2; color: #B91C1C; }
+  .sh-in { background: #DBEAFE; color: #1D4ED8; } .sh-no { background: #E2E8F0; color: #475569; }
+  .sh-list tbody tr { cursor: pointer; } .sh-list td, .sh-list th { vertical-align: middle; }
+  .sh-lines { font-size: 13px; margin-bottom: 0; } .sh-lines th { font-size: 12px; white-space: nowrap; color: #475467; background: #F8FAFC; }
+  .sh-lines td { vertical-align: top; padding: 4px; } .sh-lines .form-control { font-size: 13px; padding: 3px 6px; }
+  .sh-lines .f-itemCode { min-width: 84px; font-weight: 700; } .sh-lines .f-description { min-width: 260px; } .sh-lines .f-unit { width: 68px; font-weight: 700; } .sh-lines .f-dtQty { width: 74px; font-weight: 700; text-align: right; }
+  .sh-lines .f-pnSn, .sh-lines .f-bin, .sh-lines .f-refNo, .sh-lines .f-packingNote, .sh-lines .f-remark { min-width: 112px; }
+  .sh-lines tr.bad td { background: #FEF2F2; } .sh-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sh-cor { border: 1px solid var(--bd-border); border-radius: 6px; padding: 6px 10px; background: #fff; font-size: 13px; }
+  .sh-diff label { display: block; padding: 6px 4px; border-bottom: 1px solid #EEF1F5; }
+  @media (max-width: 767.98px) {
+    .sh-list thead, .sh-lines thead { display: none; }
+    .sh-list, .sh-list tbody, .sh-lines, .sh-lines tbody { display: block; }
+    .sh-list tr { display: block; border: 1px solid #E5E7EB; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+    .table.sh-list td { display: block; border: 0; padding: 1px 0; background: transparent; } .sh-list td[data-l]::before { content: attr(data-l) ': '; color: #667085; }
+    .sh-lines tr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; border: 1px solid #E5E7EB; border-radius: 8px; padding: 10px; margin-bottom: 8px; background: #fff; }
+    .table.sh-lines td { display: block; border: 0; padding: 0; background: transparent !important; } .sh-lines td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: #667085; }
+    .sh-lines td.w2 { grid-column: 1 / -1; } .sh-lines .sh-num { text-align: left; } .sh-lines .form-control { width: 100% !important; min-width: 0 !important; font-size: 16px; }
+    .sh-lines tr.bad { background: #FEF2F2; }
+    .sh-acts .btn { flex: 1 1 44%; }
+  }
+</style>
+<script>
+var SHIP = { list: null, cur: null, cors: [], dirty: false, filter: 'ALL', q: '', diff: null, busy: false };
+var SHIP_COLS = [ // [trường, nhãn, lớp ô]
+  ['itemCode', 'IC', ''], ['description', 'Mô tả', 'w2'], ['pnSn', 'PN/SN', 'w2'], ['unit', 'ĐVT', ''], ['corQty', 'COR', 'sh-num'], ['binQty', 'Tồn (COR)', 'sh-num'], ['dtQty', 'SL gửi', ''],
+  ['bin', 'Bin', ''], ['refNo', 'PO/WO/SOR', ''], ['packingNote', 'Packing note', 'w2'], ['remark', 'Remark', 'w2']];
+var SHIP_ST_CLS = { DRAFT: 'sh-no', PACKING: 'sh-in', LOCKED: 'sh-wa', DELIVERED: 'sh-ok', CANCELLED: 'sh-er' };
+
+function shE_(v) { return authEsc_(v === null || v === undefined ? '' : String(v)); }
+function shErr_(e) { SHIP.busy = false; showLoading(false); showToast((e && e.message) || 'Có lỗi xảy ra.', 'danger'); }
+function shDate_(iso) { return /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.slice(8) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : ''; }
+function shRoot_() { return document.getElementById('shipRoot'); }
+function shEditable_() { var c = SHIP.cur; return !!c && authHas('SHIP_EDIT') && (!c.dtId || c.status === 'DRAFT' || c.status === 'PACKING'); }
+function shVehicle_(d) { return (SHIP_VEHICLES[d.vehicleType] || '') + (d.vehicleName ? ' ' + d.vehicleName : ''); }
+
+/* ---------------- Danh sách phiếu ---------------- */
+function shipOpenTab_() { if (!SHIP.cur) shipLoadList_(); }
+function shipLoadList_() {
+  SHIP.cur = null; SHIP.dirty = false; SHIP.cors = []; SHIP.diff = null;
+  if (!SHIP.list) shRoot_().innerHTML = '<div class="app-card p-3 text-muted">Đang tải…</div>'; else shipRenderList_();
+  return apiCall('ship.list').then(function (r) { SHIP.list = r || []; if (!SHIP.cur) shipRenderList_(); }).catch(shErr_);
+}
+function shipRenderList_() {
+  var edit = authHas('SHIP_EDIT'), q = SHIP.q.toLowerCase().trim();
+  var rows = SHIP.list.filter(function (d) { return !q || [d.dtNo, d.vehicleName, d.mtnNo, d.refDoc, d.corNos.join(' ')].join(' ').toLowerCase().indexOf(q) >= 0; });
+  shRoot_().innerHTML = '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h5 class="mb-0">Hàng đi biển</h5>' +
+    (edit ? '<div class="d-flex gap-2 sh-acts"><button class="btn btn-outline-secondary" onclick="shipNew_()">Lập DT trống</button>' +
+      '<button class="btn btn-primary" onclick="shipPick_()"><i class="ti ti-file-spreadsheet"></i> Nhập COR</button></div>' : '') + '</div>' + shFile_() +
+    '<input class="form-control mb-2" style="max-width:360px" placeholder="Tìm số DT, COR, MTN, tên tàu" value="' + shE_(SHIP.q) + '" onchange="SHIP.q=this.value;shipRenderList_()">' +
+    (rows.length ? '<table class="table table-hover sh-list mb-0"><thead><tr><th>Số DT</th><th>Chuyến</th><th>Ngày đi</th><th>COR</th><th>MTN</th><th>Số dòng</th><th>Trạng thái</th></tr></thead><tbody>' +
+      rows.map(function (d) {
+        return '<tr onclick="shipOpen_(\'' + shE_(d.dtId) + '\')"><td><b>' + shE_(d.dtNo) + '</b></td><td>' + shE_(shVehicle_(d)) + '</td><td data-l="Ngày đi">' + shDate_(d.shipDate) + '</td><td data-l="COR">' + shE_(shipCorText(d.corNos)) + '</td>' +
+          '<td data-l="MTN">' + (d.mtnNo ? shE_(d.mtnNo) : (d.status === 'CANCELLED' ? '' : '<span class="sh-t sh-wa">Chờ MTN</span>')) + '</td><td data-l="Số dòng">' + d.lineCount + '</td><td><span class="sh-t ' + (SHIP_ST_CLS[d.status] || 'sh-no') + '">' + shE_(d.statusLabel) + '</span></td></tr>';
+      }).join('') + '</tbody></table>'
+      : '<div class="text-muted py-3">' + (SHIP.list.length ? 'Không có phiếu khớp từ khóa.' : 'Chưa có phiếu nào.' + (edit ? ' Bấm Nhập COR để đọc file Excel giàn gửi.' : '')) + '</div>') + '</div>';
+}
+function shFile_() { return '<input type="file" id="shipFile" class="d-none" accept=".xlsx,.xls,.xlsm" multiple onchange="shipReadFiles_(this)">'; }
+function shipOpen_(id) {
+  showLoading(true);
+  apiCall('ship.get', { dtId: id }).then(function (d) { showLoading(false); shipShow_(d); }).catch(shErr_);
+}
+function shipShow_(d) { SHIP.cur = d; SHIP.cors = []; SHIP.dirty = false; SHIP.diff = null; SHIP.filter = 'ALL'; shipRender_(); window.scrollTo(0, 0); }
+function shipBack_() {
+  if (SHIP.dirty && !confirm('Phiếu có thay đổi chưa lưu. Bỏ các thay đổi này?')) return;
+  shipLoadList_();
+}
+
+/* ---------------- Phiếu mới, nhập COR ---------------- */
+function shipBlankDt_() {
+  return apiCall('ship.nextNo', {}).then(function (r) {
+    return { dtId: '', rev: 0, status: 'DRAFT', statusLabel: 'Phiếu mới', dtNo: r.dtNo, vehicleType: 'VESSEL', vehicleName: '', shipDate: '', destination: r.destination, mtnNo: '', refDoc: '', corNos: [],
+      orderedDate: '', requiredDate: '', requestedBy: r.requestedBy, approvedBy: r.approvedBy, justification: 'Sent To Offshore', lines: [] };
+  });
+}
+function shipNew_() { showLoading(true); shipBlankDt_().then(function (d) { showLoading(false); shipShow_(d); }).catch(shErr_); }
+function shipPick_() { var f = document.getElementById('shipFile'); if (f) f.click(); }
+
+function shipReadGrid_(buf) {
+  var wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false }), first = null;
+  for (var i = 0; i < wb.SheetNames.length; i++) {
+    var ws = wb.Sheets[wb.SheetNames[i]]; if (!ws || !ws['!ref']) continue;
+    var rg = XLSX.utils.decode_range(ws['!ref']); rg.s.r = 0; rg.s.c = 0;
+    var r = corParse(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true, range: rg }));
+    if (!r.error) return r;
+    first = first || r;
+  }
+  return first || { error: 'File không có dữ liệu.' };
+}
+function shipReadFiles_(input) {
+  var files = Array.prototype.slice.call(input.files || []); input.value = '';
+  if (!files.length) return;
+  if (typeof XLSX === 'undefined') { showToast('Chưa tải được bộ đọc Excel. Kiểm tra mạng rồi tải lại trang.', 'danger'); return; }
+  showLoading(true);
+  Promise.all(files.map(function (f) {
+    return f.arrayBuffer().then(shipReadGrid_).catch(function () { return { error: 'Không đọc được file. File có thể bị hỏng hoặc có mật khẩu.' }; }).then(function (r) { r.file = f.name; return r; });
+  })).then(function (list) {
+    var bad = list.filter(function (r) { return r.error; }), good = list.filter(function (r) { return !r.error; });
+    bad.forEach(function (r) { showToast(r.file + ': ' + r.error, 'danger'); });
+    if (!good.length) { showLoading(false); return; }
+    return (SHIP.cur ? Promise.resolve(SHIP.cur) : shipBlankDt_()).then(function (d) {
+      showLoading(false);
+      if (!SHIP.cur) shipShow_(d);
+      good.sort(function (a, b) { return a.header.corNo.localeCompare(b.header.corNo); }).forEach(shipAddCor_);
+      shipRender_();
+    });
+  }).catch(shErr_);
+}
+function shipLineFromCor_(l) { return Object.assign({}, l, { lineId: '', source: 'COR', dtQty: corSuggestQty(l), remark: '' }); }
+function shipAddCor_(r) {
+  var c = SHIP.cur, h = r.header, no = h.corNo;
+  if (SHIP.cors.some(function (x) { return x.corNo === no; })) { showToast(no + ' vừa được nhập rồi. Lưu phiếu trước khi nhập bản sửa đổi.', 'warning'); return; }
+  var other = (SHIP.list || []).filter(function (d) { return d.dtId !== c.dtId && d.status !== 'CANCELLED' && d.corNos.indexOf(no) >= 0; })[0];
+  if (other) showToast(no + ' đã nằm trong phiếu ' + other.dtNo + '. Kiểm tra để không gửi trùng.', 'warning');
+  var had = c.lines.filter(function (l) { return l.corNo === no; });
+  var entry = { corNo: no, requiredDate: h.requiredDate || '', lines: r.lines };
+  if (had.length) { // COR sửa đổi: cho chọn từng thay đổi
+    var df = corDiff(had, r.lines);
+    if (!df.added.length && !df.changed.length && !df.removed.length) { showToast(no + ': không có thay đổi so với phiếu.', 'success'); return; }
+    SHIP.diff = (SHIP.diff || []).concat([{ entry: entry, df: df }]);
+    return;
+  }
+  SHIP.cors.push(entry); SHIP.dirty = true;
+  c.lines = c.lines.concat(r.lines.map(shipLineFromCor_));
+  if (h.orderedDate && (!c.orderedDate || h.orderedDate < c.orderedDate)) c.orderedDate = h.orderedDate;
+  if (h.requiredDate && (!c.requiredDate || h.requiredDate < c.requiredDate)) c.requiredDate = h.requiredDate;
+  if (!c.requestedBy && h.orderedBy) c.requestedBy = h.orderedBy;
+  if (/chopper/i.test(h.justification || '') && !c.vehicleName) c.vehicleType = 'CHOPPER';
+  if (shipLookCount_()) SHIP.filter = 'LOOK';
+  showToast(no + ': đã đọc ' + r.lines.length + ' dòng.', 'success');
+}
+function shipApplyDiff_(i, ok) {
+  var x = SHIP.diff[i], c = SHIP.cur;
+  if (ok) {
+    var on = function (k) { var el = document.getElementById('shd_' + i + '_' + k); return !!(el && el.checked); };
+    x.df.changed.forEach(function (g, k) {
+      if (!on('c' + k)) return;
+      var keep = String(g.cur.dtQty) !== String(corSuggestQty(g.cur)); // LOG đã tự sửa số gửi: giữ, chỉ đổi số COR
+      g.cur.corQty = g.next.corQty; g.cur.binQty = g.next.binQty; if (g.next.unit) g.cur.unit = g.next.unit; if (!keep) g.cur.dtQty = corSuggestQty(g.next);
+    });
+    var gone = x.df.removed.filter(function (_, k) { return on('r' + k); });
+    c.lines = c.lines.filter(function (l) { return gone.indexOf(l) < 0; }).concat(x.df.added.filter(function (_, k) { return on('a' + k); }).map(shipLineFromCor_));
+    SHIP.cors.push(x.entry); SHIP.dirty = true;
+  }
+  SHIP.diff.splice(i, 1); if (!SHIP.diff.length) SHIP.diff = null;
+  shipRender_();
+}
+function shipDiffHtml_() {
+  return (SHIP.diff || []).map(function (x, i) {
+    var row = function (k, cls, tag, l, extra) { return '<label><input type="checkbox" class="form-check-input me-2" id="shd_' + i + '_' + k + '" checked><span class="sh-t ' + cls + '">' + tag + '</span> <b>' + shE_(l.itemCode || 'Không mã') + '</b> ' + shE_(l.description.slice(0, 80)) + (extra ? ' <b>' + shE_(extra) + '</b>' : '') + '</label>'; };
+    return '<div class="app-card p-3 mb-3 sh-diff"><h6>' + shE_(x.entry.corNo) + ' sửa đổi: chọn thay đổi muốn áp dụng</h6>' +
+      x.df.added.map(function (l, k) { return row('a' + k, 'sh-ok', 'Thêm', l, (l.corQty === '' ? '' : l.corQty) + ' ' + l.unit); }).join('') +
+      x.df.changed.map(function (g, k) { return row('c' + k, 'sh-wa', 'Đổi', g.cur, g.fields.join(', ')); }).join('') +
+      x.df.removed.map(function (l, k) { return row('r' + k, 'sh-er', 'Bỏ', l, 'không còn trong COR mới'); }).join('') +
+      '<div class="d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm" onclick="shipApplyDiff_(' + i + ',true)">Áp dụng mục đã chọn</button><button class="btn btn-outline-secondary btn-sm" onclick="shipApplyDiff_(' + i + ',false)">Bỏ qua file này</button></div></div>';
+  }).join('');
+}
+
+/* ---------------- Màn phiếu ---------------- */
+function shipLookCount_() { var a = SHIP.cur.lines; return a.filter(function (l) { return shipNeedsLook(shipLineFlags(l, a)); }).length; }
+function shipSet_(f, v) { SHIP.cur[f] = v; SHIP.dirty = true; shipDirtyMark_(); }
+function shipDirtyMark_() { var el = document.getElementById('shipDirty'); if (el) el.classList.toggle('d-none', !SHIP.dirty); }
+function shipSetLine_(i, f, el) {
+  var l = SHIP.cur.lines[i], v = el.value;
+  if (f === 'dtQty') { var n = corNum(v); if (v.trim() !== '' && n === '') { showToast('Số lượng phải là số.', 'warning'); el.value = l.dtQty; return; } v = n; }
+  if (f === 'unit') { v = v.trim().toUpperCase(); el.value = v; }
+  l[f] = v; SHIP.dirty = true; shipDirtyMark_(); shipPaintFlags_();
+}
+function shipFlagsHtml_(fl) { return fl.map(function (x) { return '<span class="sh-t sh-' + x.level + '">' + shE_(x.text) + '</span>'; }).join(''); }
+/** Chỉ vẽ lại ô cảnh báo và số đếm: không vẽ lại cả bảng khi đang gõ. */
+function shipPaintFlags_() {
+  var a = SHIP.cur.lines, look = 0;
+  a.forEach(function (l, i) {
+    var fl = shipLineFlags(l, a), el = document.getElementById('shf_' + i); if (shipNeedsLook(fl)) look++;
+    if (el) { el.innerHTML = shipFlagsHtml_(fl); el.closest('tr').classList.toggle('bad', fl.some(function (x) { return x.level === 'er'; })); }
+  });
+  var c = document.getElementById('shipLookN'); if (c) c.textContent = look;
+}
+function shipFilter_(f) { SHIP.filter = f; shipRender_(); }
+function shipAddLine_() {
+  SHIP.cur.lines.push({ lineId: '', source: 'MANUAL', corNo: '', corLineId: '', prLine: '', itemCode: '', description: '', pnSn: '', unit: '', corQty: '', dtQty: '', bin: '', binQty: '', lot: '', refNo: '', packingNote: '', remark: '' });
+  SHIP.dirty = true; SHIP.filter = 'ALL'; shipRender_();
+  var rows = document.querySelectorAll('.sh-lines tbody tr'), last = rows[rows.length - 1]; if (last) { last.scrollIntoView({ block: 'center' }); var inp = last.querySelector('input'); if (inp) inp.focus(); }
+}
+function shipDelLine_(i) {
+  var l = SHIP.cur.lines[i];
+  if ((l.itemCode || l.description) && !confirm('Bỏ dòng ' + (l.itemCode || l.description.slice(0, 40)) + ' khỏi phiếu?')) return;
+  SHIP.cur.lines.splice(i, 1); SHIP.dirty = true; shipRender_();
+}
+function shipLinesHtml_(ed) {
+  var a = SHIP.cur.lines, rows = [];
+  a.forEach(function (l, i) {
+    var fl = shipLineFlags(l, a);
+    if (SHIP.filter === 'LOOK' && !shipNeedsLook(fl)) return;
+    rows.push('<tr class="' + (fl.some(function (x) { return x.level === 'er'; }) ? 'bad' : '') + '"><td data-l="STT">' + (i + 1) + '</td>' + SHIP_COLS.map(function (c) {
+      var f = c[0], ro = !ed || f === 'corQty' || f === 'binQty', v = l[f];
+      var cls = c[2] + (f === 'dtQty' && ro ? ' sh-num' : '');
+      var text = ['itemCode', 'unit', 'dtQty'].indexOf(f) >= 0 ? '<b>' + shE_(v) + '</b>' : shE_(v);
+      return '<td class="' + cls + '" data-l="' + c[1] + '">' + (ro ? text : '<input class="form-control f-' + f + '" aria-label="' + c[1] + ' dòng ' + (i + 1) + '"' + (f === 'dtQty' ? ' inputmode="decimal"' : '') + ' value="' + shE_(v) + '" onchange="shipSetLine_(' + i + ',\'' + f + '\',this)">') + (f === 'description' ? '<div id="shf_' + i + '">' + shipFlagsHtml_(fl) + '</div>' : '') + '</td>';
+    }).join('') +
+      (ed ? '<td class="w2"><button class="btn btn-sm btn-outline-danger" aria-label="Bỏ dòng ' + (i + 1) + '" title="Bỏ dòng" onclick="shipDelLine_(' + i + ')"><i class="ti ti-trash"></i></button></td>' : '') + '</tr>');
+  });
+  if (!a.length) return '<div class="text-muted py-3">Phiếu chưa có dòng hàng. ' + (ed ? 'Bấm Nhập COR hoặc Thêm dòng.' : '') + '</div>';
+  if (!rows.length) return '<div class="text-muted py-3">Không còn dòng nào cần xem.</div>';
+  return '<div class="table-wrap" style="max-height:none"><table class="table table-sm sh-lines"><thead><tr><th>STT</th>' + SHIP_COLS.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + (ed ? '<th></th>' : '') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+}
+function shipRender_() {
+  var c = SHIP.cur, ed = shEditable_(), dis = ed ? '' : ' disabled';
+  var fld = function (f, label, type, cls) { return '<div class="' + (cls || 'col-6 col-lg-3') + '"><label class="form-label small mb-1" for="sh_' + f + '">' + label + '</label><input class="form-control" id="sh_' + f + '" type="' + (type || 'text') + '" value="' + shE_(c[f]) + '"' + dis + ' onchange="shipSet_(\'' + f + '\',this.value.trim())"></div>'; };
+  var corNos = []; c.lines.forEach(function (l) { if (l.corNo && corNos.indexOf(l.corNo) < 0) corNos.push(l.corNo); });
+  var btn = function (cls, fn, icon, text) { return '<button class="btn ' + cls + '" onclick="' + fn + '"><i class="ti ' + icon + '"></i> ' + text + '</button>'; };
+  shRoot_().innerHTML = shFile_() + '<div class="app-card p-3 mb-3"><div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3"><div><button class="btn btn-sm btn-link px-0" onclick="shipBack_()"><i class="ti ti-arrow-left"></i> Danh sách phiếu</button>' +
+      '<h5 class="mb-1">' + (c.dtId ? shE_(c.dtNo) : 'Lập DT mới') + ' <span class="sh-t ' + (SHIP_ST_CLS[c.status] || 'sh-no') + '">' + shE_(c.statusLabel) + '</span>' + (c.dtId && !c.mtnNo && c.status !== 'CANCELLED' ? '<span class="sh-t sh-wa">Chờ MTN</span>' : '') +
+      '<span class="sh-t sh-wa d-none" id="shipDirty">Chưa lưu</span></h5>' + (c.cancelReason ? '<div class="small text-danger">Lý do hủy: ' + shE_(c.cancelReason) + '</div>' : '') + '</div>' +
+    '<div class="d-flex flex-wrap gap-2 sh-acts">' + btn('btn-outline-secondary', 'shipPrint_()', 'ti-printer', 'In DT') + btn('btn-outline-secondary', 'shipXlsx_()', 'ti-file-spreadsheet', 'Tải Excel') +
+      (ed && c.dtId ? btn('btn-outline-danger', 'shipCancelDt_()', 'ti-x', 'Hủy phiếu') : '') +
+      (ed ? btn(c.status === 'DRAFT' ? 'btn-outline-primary' : 'btn-primary', 'shipSave_()', 'ti-device-floppy', c.status === 'DRAFT' ? 'Lưu nháp' : 'Lưu') : '') +
+      (ed && c.status === 'DRAFT' ? btn('btn-primary', 'shipStart_()', 'ti-send', 'Chuyển kho đóng') : '') + '</div></div>' +
+    '<div class="row g-2">' + fld('dtNo', 'Số DT *') +
+      '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="sh_vehicleType">Phương tiện *</label><select class="form-select" id="sh_vehicleType"' + dis + ' onchange="shipSet_(\'vehicleType\',this.value)">' +
+        Object.keys(SHIP_VEHICLES).map(function (k) { return '<option value="' + k + '"' + (c.vehicleType === k ? ' selected' : '') + '>' + SHIP_VEHICLES[k] + '</option>'; }).join('') + '</select></div>' +
+      fld('vehicleName', 'Tên tàu hoặc số chuyến') + fld('shipDate', 'Ngày đi *', 'date') + fld('destination', 'Điểm đến *') +
+      '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="sh_mtnNo">Số MTN (giàn cấp)</label><div class="input-group"><input class="form-control" id="sh_mtnNo" value="' + shE_(c.mtnNo) + '"' + (ed || (c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED') ? '' : ' disabled') +
+        ' placeholder="Nhập sau được" onchange="' + (ed ? 'shipSet_(\'mtnNo\',this.value.trim())' : '') + '">' + (!ed && c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED' ? '<button class="btn btn-outline-primary" onclick="shipSetMtn_()">Lưu</button>' : '') + '</div></div>' +
+      fld('refDoc', 'Ref. Doc.') + fld('orderedDate', 'Ngày yêu cầu', 'date') + fld('requestedBy', 'Requested by') + fld('approvedBy', 'Approved by') + fld('justification', 'Justification', 'text', 'col-12 col-lg-6') + '</div></div>' + shipDiffHtml_() +
+    '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><div class="d-flex flex-wrap gap-2 align-items-center">' + corNos.map(function (n) { return '<span class="sh-cor"><b>' + shE_(n) + '</b> · ' + c.lines.filter(function (l) { return l.corNo === n; }).length + ' dòng</span>'; }).join('') +
+      (c.requiredDate ? '<span class="small text-muted">Giàn cần ngày ' + shDate_(c.requiredDate) + '</span>' : '') + '</div>' +
+      (ed ? '<div class="d-flex gap-2 sh-acts">' + btn('btn-outline-primary btn-sm', 'shipPick_()', 'ti-file-spreadsheet', corNos.length ? 'Thêm COR hoặc bản sửa đổi' : 'Nhập COR') + btn('btn-outline-primary btn-sm', 'shipAddLine_()', 'ti-plus', 'Thêm dòng') + '</div>' : '') + '</div>' +
+      (c.lines.length ? '<div class="btn-group btn-group-sm mb-2"><button class="btn ' + (SHIP.filter === 'LOOK' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'LOOK\')">Cần xem <span id="shipLookN">' + shipLookCount_() + '</span></button><button class="btn ' + (SHIP.filter === 'ALL' ? 'btn-primary' : 'btn-outline-primary') + '" onclick="shipFilter_(\'ALL\')">Tất cả ' + c.lines.length + '</button></div>' : '') +
+      shipLinesHtml_(ed) + '</div>';
+  shipDirtyMark_();
+}
+
+/* ---------------- Lưu, chuyển kho, hủy ---------------- */
+function shipCall_(action, data, msg) {
+  if (SHIP.busy) return Promise.reject({ message: 'Đang xử lý, chờ một chút.' });
+  SHIP.busy = true; showLoading(true);
+  return apiCall(action, data).then(function (d) {
+    SHIP.busy = false; showLoading(false); SHIP.list = null;
+    var f = SHIP.filter; shipShow_(d); if (action === 'ship.save') { SHIP.filter = f; shipRender_(); }
+    if (msg) showToast(msg, 'success'); return d;
+  });
+}
+function shipSaveData_() {
+  var c = SHIP.cur, why = SHIP.diff ? 'Còn COR sửa đổi chưa chọn áp dụng hay bỏ qua.' : shipProblem(c, c.lines, c.status === 'PACKING');
+  if (why) { showToast(why, 'warning'); return null; }
+  return { dtId: c.dtId, rev: c.rev, header: c, lines: c.lines, cors: SHIP.cors };
+}
+function shipPayload_(p) { var h = Object.assign({}, p.header); delete h.lines; return Object.assign({}, p, { header: h }); }
+function shipSave_() { var p = shipSaveData_(); if (p) shipCall_('ship.save', shipPayload_(p), 'Đã lưu phiếu.').catch(shErr_); }
+function shipStart_() {
+  var c = SHIP.cur, p = shipSaveData_(); if (!p) return;
+  var why = shipProblem(c, c.lines, true); if (why) { showToast(why, 'warning'); return; }
+  var n = shipLookCount_();
+  if (!confirm('Chuyển phiếu ' + c.dtNo + ' (' + c.lines.length + ' dòng) cho kho đóng?' + (n ? '\nCòn ' + n + ' dòng có dấu cần xem.' : ''))) return;
+  (SHIP.dirty || !c.dtId ? shipCall_('ship.save', shipPayload_(p)) : Promise.resolve(c)).then(function (d) { return shipCall_('ship.start', { dtId: d.dtId, rev: d.rev }, 'Đã chuyển kho đóng.'); }).catch(shErr_);
+}
+function shipSetMtn_() { shipCall_('ship.setMtn', { dtId: SHIP.cur.dtId, mtnNo: document.getElementById('sh_mtnNo').value.trim() }, 'Đã lưu số MTN.').catch(shErr_); }
+function shipCancelDt_() {
+  var why = prompt('Lý do hủy phiếu ' + SHIP.cur.dtNo + ':'); if (why === null) return;
+  if (!why.trim()) { showToast('Cần ghi lý do hủy.', 'warning'); return; }
+  shipCall_('ship.cancel', { dtId: SHIP.cur.dtId, reason: why.trim() }, 'Đã hủy phiếu.').catch(shErr_);
+}
+
+/* ---------------- In DT, tải Excel (mẫu BD-MS-P-0019/F02) ---------------- */
+function shipDoc_() {
+  var c = SHIP.cur, nos = []; c.lines.forEach(function (l) { if (l.corNo && nos.indexOf(l.corNo) < 0) nos.push(l.corNo); });
+  var log = ['LOG_OFFICER', 'LOG_LEAD'].indexOf(String(AUTH.me.role || '').toUpperCase()) >= 0;
+  return { h: c, cor: shipCorText(nos), via: shipVehicleText(c), rows: shipPrintLines(c.lines, nos), by: log ? AUTH.me.name : '', title: log ? 'Logistics Officer' : '' };
+}
+function shipReadyToPrint_() {
+  if (!SHIP.cur.lines.some(function (l) { return Number(l.dtQty) > 0; })) { showToast('Phiếu chưa có dòng nào để in.', 'warning'); return false; }
+  if (SHIP.dirty) showToast('Bản in có thay đổi chưa lưu. Nhớ lưu phiếu.', 'warning');
+  return true;
+}
+function shipPrint_() {
+  if (!shipReadyToPrint_()) return;
+  var d = shipDoc_(), h = d.h, e = shE_, draft = h.status === 'DRAFT' ? 'BẢN NHÁP' : (h.status === 'CANCELLED' ? 'ĐÃ HỦY' : '');
+  var w = window.open('', '_blank'); if (!w) { showToast('Trình duyệt đang chặn cửa sổ in. Hãy cho phép cửa sổ bật lên.', 'warning'); return; }
+  var pair = function (a, b, x, y) { return '<tr><td class="lb">' + a + '</td><td>' + e(b) + '</td><td class="lb">' + x + '</td><td>' + e(y) + '</td></tr>'; };
+  w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' + e(h.dtNo) + '</title><style>@page{size:A4 landscape;margin:8mm}body{font:10.5px Arial,sans-serif;margin:0;color:#000}table{width:100%;border-collapse:collapse;margin-bottom:8px}td,th{border:1px solid #000;padding:4px 5px;vertical-align:middle;overflow-wrap:anywhere}' +
+    '.co{text-align:center;font-weight:bold;line-height:1.4;font-size:12px}.c{text-align:center}.r{text-align:right}.lb{font-weight:bold;width:17%;background:#f3f4f6}h1{font-size:17px;text-align:center;margin:8px 0}.it th{background:#e8e8e8}.it tr{page-break-inside:avoid}.it thead{display:table-header-group}.sg td{height:64px}.sig{page-break-inside:avoid}' +
+    '.dr{position:fixed;top:40%;left:0;right:0;text-align:center;transform:rotate(-20deg);font-size:70px;font-weight:800;color:rgba(198,40,40,.16)}.bar{padding:10px;text-align:right;background:#f1f5f9}.bar button{padding:8px 24px;background:#2563eb;color:#fff;border:0;border-radius:6px;font-weight:bold}@media print{.bar{display:none}}</style></head><body>' +
+    '<div class="bar"><button onclick="window.print()">In phiếu này</button></div>' + (draft ? '<div class="dr">' + draft + '</div>' : '') +
+    '<table><tr><td class="co">VIETNAM OIL AND GAS GROUP<br>BIEN DONG PETROLEUM OPERATING COMPANY</td><td class="c" style="width:18%">Form Code:<br><b>BD-MS-P-0019/F02</b><br>Revision: 01</td></tr></table><h1>DELIVERY TICKET OUT</h1><table>' +
+    pair('Destination / Contractor / Vendor:', h.destination, 'Delivery ticket No.:', h.dtNo) + pair('Ordered date:', shDate_(h.orderedDate), 'Sent via / by:', d.via) + pair('Requested / Ordered by:', h.requestedBy, 'Approved by:', h.approvedBy) +
+    pair('Contract / PO / WO / COR / Call out No.:', d.cor, 'Ref. Doc.:', h.refDoc) + pair('Justification:', h.justification, 'MTN No.:', h.mtnNo) + '</table>' +
+    '<table class="it"><thead><tr><th style="width:3%">No.</th><th style="width:5%">IC</th><th style="width:30%">Description</th><th style="width:14%">PN/SN</th><th style="width:5%">Unit</th><th style="width:4%">Q\'ty</th><th>Bin Qty</th><th>Bin</th><th>PO/ WO/ SOR/ COR #</th><th>Packing note</th><th>Remark</th></tr></thead><tbody>' +
+    d.rows.map(function (r) { return '<tr><td class="c">' + r.no + '</td><td class="c">' + e(r.itemCode) + '</td><td>' + e(r.description) + '</td><td>' + e(r.pnSn) + '</td><td class="c">' + e(r.unit) + '</td><td class="r"><b>' + r.qty + '</b></td><td class="r">' + r.binQty + '</td><td class="c">' + e(r.bin) + '</td><td>' + e(r.refNo) + '</td><td>' + e(r.packingNote) + '</td><td>' + e(r.remark) + '</td></tr>'; }).join('') + '</tbody></table>' +
+    '<table class="sig"><tr><td class="lb">Delivered by:</td><td>' + e(d.by) + '</td><td class="lb">Received by:</td><td></td></tr><tr><td class="lb">Title:</td><td>' + e(d.title) + '</td><td class="lb">Title:</td><td></td></tr><tr class="sg"><td class="lb">Signature:</td><td></td><td class="lb">Signature:</td><td></td></tr><tr><td class="lb">Date:</td><td>' + shDate_(h.shipDate) + '</td><td class="lb">Date:</td><td></td></tr></table></body></html>');
+  w.document.close(); w.focus();
+}
+/** Cùng vị trí ô với file DT đang dùng (sheet DT, tiêu đề bảng ở dòng 12). */
+function shipXlsxRows_(d) {
+  var h = d.h, blank = [], a = [['', 'VIETNAM OIL AND GAS GROUP\nBIEN DONG PETROLEUM OPERATING COMPANY', '', '', '', '', '', '', '', 'Form Code:\nBD-MS-P-0019/F02\nRevision: 01'], blank, blank, blank, blank, ['DELIVERY TICKET OUT']];
+  var line = function (l1, v1, l2, v2) { a.push([l1, '', '', v1, '', '', '', '', l2, v2]); };
+  line('Destination\\ Contractor\\ Vendor:', h.destination, 'Delivery ticket No.:', h.dtNo); line('Ordered date:', shDate_(h.orderedDate), 'Sent via/ by:', d.via); line('Requested\\ Ordered by:', h.requestedBy, 'Approved by:', h.approvedBy);
+  line('Contract\\ PO\\ WO\\COR\\ Call out No.:', d.cor, 'Ref. Doc.:', h.refDoc); a.push(['Justification:', '', h.justification]);
+  a.push(['No.', 'IC', 'Description', 'PN/SN', 'Unit', "Q'ty", 'Bin Qty', 'Bin', 'PO/ WO/ SOR/ COR #', 'Packing note', 'Remark']);
+  d.rows.forEach(function (r) { a.push([r.no, /^[1-9]\d*$/.test(r.itemCode) ? Number(r.itemCode) : r.itemCode, r.description, r.pnSn, r.unit, r.qty, r.binQty, r.bin, r.refNo, r.packingNote, r.remark]); });
+  a.push([]); a.push(['Delivered by:', '', d.by, '', '', 'Received by:']); a.push(['Title:', '', d.title, '', '', 'Title:']); a.push(['Signature:', '', '', '', '', 'Signature:']); a.push(['Date:', '', shDate_(h.shipDate), '', '', 'Date:']);
+  return a;
+}
+function shipXlsx_() {
+  if (!shipReadyToPrint_()) return;
+  if (typeof XLSX === 'undefined') { showToast('Chưa tải được bộ xuất Excel. Kiểm tra mạng rồi tải lại trang.', 'danger'); return; }
+  var d = shipDoc_(), ws = XLSX.utils.aoa_to_sheet(shipXlsxRows_(d)), wb = XLSX.utils.book_new();
+  ws['!cols'] = [6, 10, 55, 26, 8, 8, 8, 14, 28, 24, 24].map(function (w) { return { wch: w }; });
+  ws['!merges'] = [{ s: { r: 0, c: 1 }, e: { r: 4, c: 8 } }, { s: { r: 0, c: 9 }, e: { r: 4, c: 10 } }, { s: { r: 5, c: 0 }, e: { r: 5, c: 10 } }].concat([6, 7, 8, 9].map(function (r) { return { s: { r: r, c: 0 }, e: { r: r, c: 2 } }; }));
+  XLSX.utils.book_append_sheet(wb, ws, 'DT');
+  XLSX.writeFile(wb, [d.h.dtNo, d.h.mtnNo || 'MTN-CHO', d.cor.replace(/ & /g, '_'), d.h.refDoc, d.h.shipDate, d.h.vehicleName].filter(Boolean).join('_').replace(/[\\/:*?"<>|]/g, '-') + '.xlsx');
+}
+window.addEventListener('beforeunload', function (e) { if (SHIP.cur && SHIP.dirty) { e.preventDefault(); e.returnValue = ''; } });
+document.addEventListener('DOMContentLoaded', function () { var b = document.querySelector('[data-bs-target="#shipmentTab"]'); if (b) b.addEventListener('shown.bs.tab', shipOpenTab_); });
+</script>
+
 <style>
   /* 6.10.0 Phần A — app cài từ trình duyệt (docs/decisions/6100_App_tren_dien_thoai.md) */
   .pwa-card { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 9600; background: #fff; color: #0B2545;
@@ -9329,6 +9853,7 @@ pwaInit_();
   // =====================================================================
   const I18N_EN = {
   'Thiết lập quản trị ngay':'Set up admin now',
+  'Hàng đi biển':'Offshore shipments',
   '(mã mới — tự cấp khi lưu)':'(new code — assigned on save)','Chọn mẫu từ mã có sẵn':'Copy from existing code','Chọn mẫu':'Copy from','Dùng':'Use','Thông tin của mã được chọn sẽ chép vào dòng mới. Khi lưu, dòng mới vẫn nhận mã BL mới thuộc phiếu nhập này.':'The selected item\'s info is copied into the new line. On save, the new line still gets a new BL code under this inbound document.','Đã chép thông tin từ':'Copied info from','Nhập số lượng, bin, serial cho dòng mới.':'Enter qty, bin and serial for the new line.',
   '(mã mới)':'(new code)','Chưa chọn mã nào.':'No code selected.','Chưa có quản trị. Bấm "Người được sửa phiếu" để thiết lập quản trị lần đầu.':'No admin yet. Click "Authorized editors" to set up the first admin.','Chưa có quản trị. Thiết lập quản trị đầu tiên (chỉ làm được 1 lần).':'No admin yet. Set up the first admin (one time only).','Còn':'Available','Cụm mới (OUTPUT): sửa thông tin, SL, bin. Linh kiện (COMPONENT): thêm/bớt/đổi SL — linh kiện bỏ ra quay lại vendor.':'New assembly (OUTPUT): edit info, qty, bin. Components: add/remove/change qty — removed components go back to the vendor.','GIÀN':'ASSET','Giảm SL / xóa dòng = hàng quay lại vendor. Thêm mã BL phải đang ở vendor.':'Reduce qty / remove line = goods go back to the vendor. Added BL codes must be at the vendor.','Giảm SL / xóa dòng = trả hàng về nơi xuất. Thêm mã BL phải còn tồn. Đổi "Nơi nhận" ở đầu phiếu = sửa thông tin; đổi ở từng dòng = chuyển hàng sang nơi khác.':'Reduce qty / remove line = goods return to origin. Added BL codes must have stock. Changing Destination in the header = correct info; changing it on a line = move goods elsewhere.','Hiển thị':'Showing','Không có mã phù hợp.':'No matching codes.','Lý do':'Reason','MÔ TẢ':'DESCRIPTION','Mã PIN (4–8 số)':'PIN (4–8 digits)','Mọi thao tác dưới đây cần tên + PIN quản trị.':'All actions below require admin name + PIN.','Ngày':'Date','Nhập mã':'Type code','NƠI NHẬN (dòng)':'DESTINATION (line)','PIN mới cho':'New PIN for','Quyền':'Role','SL thêm':'Qty to add','Sửa trực tiếp thông tin hàng, số lượng, bin. Hàng mới: để trống BACKLOAD ID, hệ thống tự cấp mã.':'Edit item info, qty, bin directly. New item: leave BACKLOAD ID blank, a code is assigned automatically.','Thêm':'Add','Thêm vào phiếu':'Add to document','Toàn bộ số lượng của phiếu sẽ được đảo lại. Chỉ quản trị được hủy phiếu.':'All quantities on this document will be reversed. Only admins can cancel documents.','TÌNH TRẠNG':'CONDITION','Tên':'Name','Tìm mã BL, item code, mô tả, PN, serial, MTN...':'Search BL, item code, description, PN, serial, MTN...','VD: Sai số lượng so với biên bản giao nhận...':'E.g. Quantity differs from the handover record...','Vị trí / Vendor':'Location / Vendor','Xóa':'Delete','chứng từ':'documents','dòng vào phiếu.':'lines to the document.','tối đa':'max','ĐVT':'UNIT','Đã chọn':'Selected','Đã thêm':'Added','Đổi':'Change','Chọn mã BL':'Pick BL codes','Chọn linh kiện':'Pick components','Hàng đang tồn tại kho VTB (chưa có trong phiếu).':'Items in stock at VTB (not yet on this document).','Hàng đang nằm ở vendor (chưa có trong phiếu). Hàng của vendor trên phiếu xếp lên đầu.':'Items currently at vendors (not yet on this document). Items of this document\'s vendor are listed first.',
   'Mọi loại phiếu':'All document types','Phiếu nhập (MTN)':'Inbound (MTN)','Phiếu nhận từ vendor':'Vendor return','Phiếu lắp ráp':'Assembly','Người được sửa phiếu':'Authorized editors','In phiếu':'Print','Tải lại':'Reload','Chi tiết hàng':'Line items','Xem thay đổi & lưu':'Review changes & save','Hủy toàn bộ phiếu (LOG Lead / Quản trị)':'Cancel whole document (LOG Lead / Admin)','Lịch sử điều chỉnh':'Amendment history','Sửa phiếu':'Edit document','Xem phiếu':'View document','Đang hiệu lực':'Active','Đã điều chỉnh':'Amended','Đã hủy':'Cancelled','Thêm hàng mới':'Add new item','Thêm mã BL':'Add BL code','Thêm linh kiện':'Add component','Chưa có lần điều chỉnh nào.':'No amendments yet.','Xác nhận điều chỉnh':'Confirm amendment','Xác nhận hủy phiếu':'Confirm cancellation','Mục':'Item','Trường / Hàng':'Field / Line','Trước':'Before','Sau':'After','Người sửa':'Editor','Mã PIN':'PIN','Quản trị xác nhận':'Admin confirmation','Quản trị':'Admin','Người sửa phiếu':'Editor','Hoạt động':'Active','Đã khóa':'Locked','Thêm người':'Add person','Đổi PIN của tôi':'Change my PIN','PIN hiện tại':'Current PIN','PIN mới':'New PIN','Thiết lập quản trị':'Set up admin','Tên quản trị':'Admin name','Nhập lại PIN':'Re-enter PIN','Đầu phiếu':'Header','Xóa dòng':'Remove line','Hủy dòng':'Cancel line','Số phiếu / MTN':'Document / MTN no.','Ngày nhận':'Received date','Tàu':'Vessel','Giàn / Source asset':'Asset','Ghi chú phiếu':'Document note','Số phiếu xuất':'Outbound no.','Loại xuất':'Outbound type','Ngày xuất':'Issue date','Nơi nhận / Vendor':'Destination / Vendor','Chứng từ tham chiếu':'Reference doc','Người đề nghị':'Requested by','Gửi qua':'Sent via','Lý do xuất':'Justification','Người giao':'Delivered by','Chức danh người giao':'Deliverer title','Ngày giao':'Delivered date','Người nhận':'Received by','Chức danh người nhận':'Receiver title','Số phiếu nhận':'Return no.','Người nhận (PIC)':'Received by (PIC)','Số phiếu lắp ráp':'Assembly no.','MTN / PHIẾU NHẬP':'MTN / INBOUND DOC','CHỨNG TỪ GẦN NHẤT':'LATEST DOCUMENT','Tổng SL':'Total qty',
