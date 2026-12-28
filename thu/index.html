@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261227085434","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261228013038","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -282,7 +282,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.11.0";
+  var ENV_VERSION = "6.12.0";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -598,6 +598,7 @@ function adminModal_() {
       '<li class="nav-item"><button class="nav-link" data-admin-tab="roles">Vai trò</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="nextaction">Chuẩn hóa Kế hoạch</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="remind">Nhắc việc</button></li>' +
+      '<li class="nav-item"><button class="nav-link" data-admin-tab="mail">Hộp thư email</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="audit">Nhật ký hệ thống</button></li>' +
       '<li class="nav-item"><button class="nav-link" data-admin-tab="system">Hệ thống</button></li></ul>' +
       '<div id="adminBody"></div></div></div></div></div>');
@@ -865,6 +866,7 @@ function adminTempHtml_(username, tempPassword, note) {
     <nav class="nav side-nav" id="mainTabs" role="tablist">
       <div class="side-group">Vận hành</div>
       <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#dashboardTab" type="button" role="tab" title="Tổng quan"><i class="ti ti-layout-dashboard"></i><span>Tổng quan</span></button>
+      <button class="nav-link need-MAIL_REVIEW" id="navMail" data-bs-toggle="tab" data-bs-target="#mailTab" type="button" role="tab" title="Hộp thư"><i class="ti ti-mail"></i><span>Hộp thư</span><span class="ml-cnt d-none"></span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#inventoryTab" type="button" role="tab" title="Tồn kho"><i class="ti ti-packages"></i><span>Tồn kho</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#inboundTab" type="button" role="tab" title="Nhập kho"><i class="ti ti-package-import"></i><span>Nhập kho</span></button>
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#outboundTab" type="button" role="tab" title="Xuất kho"><i class="ti ti-package-export"></i><span>Xuất kho</span></button>
@@ -875,7 +877,7 @@ function adminTempHtml_(username, tempPassword, note) {
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
       <button class="nav-link need-PIC_MANAGE" type="button" title="Danh bạ PIC" onclick="openPicDirectory_()"><i class="ti ti-address-book"></i><span>Danh bạ PIC</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.11.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.12.0</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -1042,6 +1044,9 @@ function adminTempHtml_(username, tempPassword, note) {
     <div class="vendor-grid" id="dashVendorGrid"></div>
   </div>
 </section>
+        <!-- 6.12.0 Phần A — Hộp thư COR / MTN (docs/decisions/6120_Hop_thu_COR_MTN.md). Nội dung do JS_Mail vẽ. -->
+<section class="tab-pane fade" id="mailTab"><div id="mailRoot"></div></section>
+
         <section class="tab-pane fade" id="inventoryTab">
   <div class="row g-3 mb-4">
     <div class="col-12 col-sm-6 col-lg">
@@ -4242,6 +4247,146 @@ if (typeof module !== 'undefined') module.exports = { SHIP_STATUS: SHIP_STATUS, 
   SHIP_LINE_ST: SHIP_LINE_ST, SHIP_ISSUES: SHIP_ISSUES, SHIP_DECISIONS: SHIP_DECISIONS, shipLineStatus: shipLineStatus, shipNeedsDecision: shipNeedsDecision, shipOutQty: shipOutQty, shipOwed: shipOwed,
   shipDecisionsFor: shipDecisionsFor, shipDecisionProblem: shipDecisionProblem, shipPackProblem: shipPackProblem, shipExtraProblem: shipExtraProblem, shipProgress: shipProgress,
   shipLockProblems: shipLockProblems, shipFolderName: shipFolderName, shipPhotoName: shipPhotoName, shipZalo: shipZalo };
+
+</script>
+
+<script>
+// SINH TỰ ĐỘNG từ core/MailInbox.js bởi tools/sync-ui-core.js — không sửa tay.
+/**
+ * Hộp thư COR / MTN (6.12.0, docs/decisions/6120_Hop_thu_COR_MTN.md, Phần A duyệt 27/12/2026). Logic thuần, dùng chung máy chủ và giao diện.
+ * Luồng: Outlook → Power Automate chung với Vessel, Trực thăng (đọc routes.json) → thư mục Drive của Kho → app quét → LOG duyệt.
+ */
+var MAIL_STATUS = { PENDING: 'Chờ duyệt', REVIEW: 'Cần xem', APPROVED: 'Đã duyệt', SKIPPED: 'Đã bỏ qua', SUPERSEDED: 'Thay bằng bản mới', REJECTED: 'Người gửi lạ' };
+var MAIL_TYPES = { COR: 'COR', MTN: 'MTN', ICM: 'Cargo manifest' };
+var MAIL_TABS = { todo: 'Chờ duyệt', review: 'Cần xem', done: 'Đã duyệt', skipped: 'Đã bỏ qua' };
+var MAIL_HOURS = { from: 6, to: 21 }, MAIL_EVERY_MIN = 15, MAIL_KEEP_DAYS = 90, MAIL_MAX_BYTES = 10 * 1024 * 1024;
+var MAIL_REQ_KEEP_MS = 2 * 864e5, MAIL_REQ_MAX_DAYS = 31;
+
+function mailT_(v) { return String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim(); }
+
+/** Mã app trong routes.json: bản thử và bản chính tách riêng. */
+function mailAppCode(envName) { return envName === 'PROD' ? 'INVENTORY' : 'INVENTORY_' + envName; }
+function mailTab(status) { return status === 'PENDING' ? 'todo' : status === 'REVIEW' ? 'review' : status === 'APPROVED' ? 'done' : 'skipped'; }
+
+/** Tên file do Power Automate đặt: "yyyyMMdd-HHmm__email người gửi__tên file gốc". Không đúng mẫu = file đặt tay vào thư mục. */
+function mailParseName(name) {
+  var m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})__([^_][^\s]*?@[^\s]+?)__(.+)$/.exec(String(name || ''));
+  if (!m) return { received: '', sender: '', original: String(name || ''), manual: true };
+  return { received: m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] + ':00+07:00', sender: m[6].toLowerCase(), original: m[7], manual: false };
+}
+function mailExt(name) { var m = /\.([A-Za-z0-9]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
+
+/** Loại của một trang tính, xét nội dung chứ không xét tên file. grid: mảng dòng × ô. */
+function mailClassify(grid) {
+  var cor = false, mtn = false, icm = false;
+  (grid || []).slice(0, 40).forEach(function (row) {
+    (row || []).forEach(function (cell, c) {
+      var u = mailT_(cell).toUpperCase(); if (!u) return;
+      if (/^CALL ?OUT (NO|NUMBER)\b\.?\s*:?$/.test(u)) for (var k = c + 1; k <= c + 2; k++) if (/^COR[\s\-]*\d/.test(mailT_(row[k]).toUpperCase())) cor = true;
+      if (/^MATERIALS? TRANSFER NOTE\b/.test(u) && !icm) mtn = true; // cargo manifest có dòng hàng "Material Transfer Note …": tiêu đề đứng trước quyết định
+      if (/^(INWARD |OUTWARD |INBOUND |OUTBOUND )?CARGO MANIFEST\b/.test(u) && !mtn) icm = true;
+    });
+  });
+  if (cor && mtn) return '';
+  return cor ? 'COR' : mtn ? 'MTN' : icm ? 'ICM' : '';
+}
+/** Chọn trang tính. sheets: [{ rows, merges }]. Trả { type, sheet }; type '' = không rõ hoặc có cả COR lẫn MTN. */
+function mailPickSheet(sheets) {
+  var hit = (sheets || []).map(function (s) { return { type: mailClassify(s.rows), sheet: s }; }).filter(function (x) { return x.type; });
+  var of = function (t) { return hit.filter(function (x) { return x.type === t; })[0]; };
+  if (of('COR') && of('MTN')) return { type: '', sheet: null };
+  return of('COR') || of('MTN') || of('ICM') || { type: '', sheet: null };
+}
+
+var MAIL_MONTHS_ = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/** Phương tiện và ngày đi ghi trong tên file, ví dụ "… via chopper 28-Dec-2026.xlsx". Không ghi thì để ''. */
+function mailTrip(fileName, received) {
+  var s = String(fileName || '').replace(/\.[A-Za-z0-9]+$/, ''), p = function (n) { return (n < 10 ? '0' : '') + Number(n); }, date = '', m;
+  var rx = /(?:^|[^\dA-Za-z])(\d{1,2})[\-\s.\/]*(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*(?:[\-\s.\/]*(20\d{2}|\d{2})(?!\d))?/gi;
+  while ((m = rx.exec(s))) {
+    var d = Number(m[1]), mo = MAIL_MONTHS_.indexOf(m[2].toUpperCase()) + 1, y = m[3] ? Number(m[3].length === 2 ? '20' + m[3] : m[3]) : 0;
+    if (!y && received) { y = Number(String(received).slice(0, 4)); if (mo < Number(String(received).slice(5, 7)) - 6) y++; } // không ghi năm: tháng 1 trong thư tháng 12 là năm sau
+    if (y && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate()) date = y + '-' + p(mo) + '-' + p(d);
+  }
+  return { vehicle: /chopper|helicopter|heli\b|trực thăng/i.test(s) ? 'CHOPPER' : /\b(boat|vessel|supply|psv|ahts)\b|tàu/i.test(s) ? 'VESSEL' : '', date: date };
+}
+
+/** Nơi đến ghi riêng ở một dòng COR ("To MT1", "For FSO"). '' nếu không ghi. */
+function mailLineDest(note) { var m = /(?:^|[^A-Za-z])(?:TO|FOR|ĐI|CHO|GỬI)\s+(?:HT[\s\-]*)?(MT\s*1|PQP|FSO)(?![A-Za-z0-9])/i.exec(mailT_(note)); return m ? m[1].toUpperCase().replace(/\s+/g, '') : ''; }
+
+/**
+ * Dòng của COR sẽ đưa vào phiếu đang chọn: bỏ các dòng đã nằm ở phiếu khác (COR đã tách nhiều DT), kèm điều cần báo.
+ * others: [{ dtNo, corLineId, corQty, itemCode }] dòng của COR này ở phiếu khác. rest: chỉ lấy các corLineId này (phần đã tách trước đó).
+ */
+function mailLinesFor(lines, others, rest) {
+  var by = {}, inFile = {}, notes = [], only = rest && rest.length ? rest : null;
+  (others || []).forEach(function (o) { if (o.corLineId && !by[o.corLineId]) by[o.corLineId] = o; });
+  var use = (lines || []).filter(function (l) {
+    inFile[l.corLineId] = true;
+    var o = by[l.corLineId];
+    if (o && mailT_(o.itemCode) !== mailT_(l.itemCode)) { notes.push('Dòng ' + (l.itemCode || l.corLineId) + ' thay cho ' + (o.itemCode || 'hàng không mã') + ' đang nằm ở phiếu ' + o.dtNo + '. Kiểm tra phiếu đó.'); o = null; }
+    if (o) {
+      if (String(o.corQty) !== String(l.corQty)) notes.push((l.itemCode || 'Hàng không mã') + ' nằm ở phiếu ' + o.dtNo + ': COR đổi số lượng ' + (o.corQty === '' ? 'trống' : o.corQty) + ' → ' + (l.corQty === '' ? 'trống' : l.corQty) + '. Sửa ở phiếu đó.');
+      return false;
+    }
+    return !only || only.indexOf(l.corLineId) >= 0;
+  });
+  Object.keys(by).forEach(function (id) { if (!inFile[id]) notes.push((by[id].itemCode || 'Hàng không mã') + ' nằm ở phiếu ' + by[id].dtNo + ' nhưng không còn trong COR mới.'); });
+  return { use: use, notes: notes };
+}
+
+/* ---------- Người gửi, bộ định tuyến dùng chung ---------- */
+
+/** Kiểm danh sách người gửi. Lỗi → throw Error(tiếng Việt). */
+function mailSendersCheck(list) {
+  if (!Array.isArray(list)) throw new Error('Danh sách người gửi không hợp lệ.');
+  if (list.length > 50) throw new Error('Tối đa 50 người gửi.');
+  var seen = {};
+  return list.map(function (s, i) {
+    var e = mailT_(s && s.email).toLowerCase();
+    if (!/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"']+$/.test(e) || e.length > 120) throw new Error('Dòng ' + (i + 1) + ': địa chỉ email "' + e.slice(0, 60) + '" không hợp lệ.');
+    if (seen[e]) throw new Error('Địa chỉ ' + e + ' bị lặp.');
+    seen[e] = true;
+    return { email: e, label: mailT_(s.label).slice(0, 80), active: s.active === true };
+  });
+}
+function mailActive_(senders) { return (senders || []).filter(function (s) { return s.active && s.email; }).map(function (s) { return s.email; }).sort(); }
+
+/** Yêu cầu lấy lại email cũ của mọi app: giữ 2 ngày rồi bỏ (cùng quy tắc với Vessel, Trực thăng). */
+function mailRequestsKeep(doc, now) {
+  var t = Date.parse(now);
+  return (doc && Array.isArray(doc.requests) ? doc.requests : []).filter(function (r) { return r && !(t - Date.parse(r.created) >= MAIL_REQ_KEEP_MS); });
+}
+/** Chỉ thay dòng mang mã app này; dòng và trường của app khác giữ nguyên. */
+function mailRoutesMerge(doc, app, folderPath, folderId, senders, now) {
+  var out = Object.assign({ version: 1 }, doc || {}), old = Array.isArray(out.routes) ? out.routes : [];
+  out.routes = old.filter(function (r) { return r && r.app !== app; }).concat(mailActive_(senders).map(function (e) {
+    return { app: app, email: e, type: 'INVENTORY', ext: ['xlsx'], folder: folderPath, folderId: folderId };
+  }));
+  out.requests = mailRequestsKeep(doc, now);
+  out.updated = now;
+  return out;
+}
+/** Yêu cầu lấy lại email cũ. p: { from, to } dạng yyyy-mm-dd, giờ Việt Nam. */
+function mailBackfill(p, senders, app, folderId, now) {
+  var ok = function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) && !isNaN(Date.parse(x)); };
+  if (!p || !ok(p.from) || !ok(p.to)) throw new Error('Chọn ngày bắt đầu và ngày kết thúc.');
+  var a = Date.parse(p.from + 'T00:00:00+07:00'), b = Date.parse(p.to + 'T23:59:59+07:00'), t = Date.parse(now);
+  if (b < a) throw new Error('Ngày kết thúc phải sau ngày bắt đầu.');
+  if (b - a > MAIL_REQ_MAX_DAYS * 864e5) throw new Error('Mỗi lần lấy tối đa ' + MAIL_REQ_MAX_DAYS + ' ngày.');
+  if (a > t) throw new Error('Ngày bắt đầu ở tương lai.');
+  var on = mailActive_(senders); if (!on.length) throw new Error('Chưa có người gửi nào đang dùng.');
+  var iso = function (x) { return new Date(x).toISOString().replace('.000Z', 'Z'); };
+  return on.map(function (e, i) {
+    return { id: 'inv' + t.toString(36) + i, app: app, email: e, type: 'INVENTORY', ext: ['xlsx'], folderId: folderId, from: iso(a), to: iso(Math.min(b, t)), created: iso(t), range: p.from + ' → ' + p.to };
+  });
+}
+
+/** Trong khung giờ quét không. hhmm: "HH:mm" giờ Việt Nam. */
+function mailInHours(hhmm) { var m = /^(\d{2}):(\d{2})/.exec(String(hhmm)); if (!m) return false; var x = Number(m[1]) * 60 + Number(m[2]); return x >= MAIL_HOURS.from * 60 && x < MAIL_HOURS.to * 60 + MAIL_EVERY_MIN; }
+
+if (typeof module !== 'undefined') module.exports = { MAIL_STATUS: MAIL_STATUS, mailAppCode: mailAppCode, mailTab: mailTab, mailParseName: mailParseName, mailExt: mailExt, mailClassify: mailClassify, mailPickSheet: mailPickSheet,
+  mailTrip: mailTrip, mailLineDest: mailLineDest, mailLinesFor: mailLinesFor, mailSendersCheck: mailSendersCheck, mailRoutesMerge: mailRoutesMerge, mailRequestsKeep: mailRequestsKeep, mailBackfill: mailBackfill, mailInHours: mailInHours };
 
 </script>
 
@@ -9462,6 +9607,7 @@ function startMyTasksTimer_() {
 }
 
 function trkBadge_() {
+  if (TRK.my && typeof mailBadge_ === 'function') mailBadge_(TRK.my.mail || 0); // 6.12.0
   var btn = document.getElementById('trkBell'); if (!btn || !TRK.my) return;
   var b = btn.querySelector('.ship-cnt'), r = TRK.my.red, n = TRK.my.total;
   var show = r || n;
@@ -9484,15 +9630,16 @@ function trkRenderMy_() {
   var head = '<div class="small text-muted mb-2">' + (r.linkedPic ? 'Gồm việc của các món bạn là PIC' : 'Tài khoản của bạn chưa gắn với PIC nào trong danh bạ (LOG Lead gắn ở Danh bạ PIC)') +
     ' và việc theo vai trò. Đỏ trước. ' + r.total + ' việc' + (r.red ? ', <b class="text-danger">' + r.red + ' đỏ</b>' : '') + '.</div>';
   if (!r.tasks.length) { el.querySelector('.modal-body').innerHTML = head + '<div class="trk-empty"><i class="ti ti-circle-check"></i> Không có việc nào. Tốt lắm!</div>'; return; }
-  var why = { PIC: 'Bạn là PIC', NOPIC: 'Chưa có PIC', LEAD: 'Chờ bạn duyệt', RED: 'Việc đỏ của PIC khác', MTN_COUNT: 'Thủ kho', INBOUND: 'Nhập kho', DISPOSITION: 'Sai lệch' };
+  var why = { PIC: 'Bạn là PIC', NOPIC: 'Chưa có PIC', LEAD: 'Chờ bạn duyệt', RED: 'Việc đỏ của PIC khác', MTN_COUNT: 'Thủ kho', INBOUND: 'Nhập kho', DISPOSITION: 'Sai lệch', MAIL: 'Hộp thư' };
   el.querySelector('.modal-body').innerHTML = head + r.tasks.map(function (t) {
-    var open = t.type === 'ITEM' ? 'trkOpenItem_(\'' + trkE_(t.id) + '\')' : 'trkMyOpenMtn_(\'' + trkE_(t.mtn) + '\')';
+    var open = t.type === 'MAIL' ? 'trkOpenMail_()' : t.type === 'ITEM' ? 'trkOpenItem_(\'' + trkE_(t.id) + '\')' : 'trkMyOpenMtn_(\'' + trkE_(t.mtn) + '\')';
     return '<div class="trk-task"><span>' + (trkDaysChip_(t, t.workDays) || '<span class="trk-chip">mới</span>') + '</span>' +
       '<div><div class="t">' + trkE_(t.title) + '</div><div class="s">' + trkE_([why[t.why] || '', t.sub].filter(Boolean).join(' · ')) + '</div></div>' +
       '<button class="btn btn-sm btn-outline-primary" onclick="' + open + '">Mở</button></div>';
   }).join('') + (r.truncated ? '<div class="small text-muted mt-2">Chỉ hiện ' + r.tasks.length + ' việc đầu.</div>' : '');
 }
 
+function trkOpenMail_() { bootstrap.Modal.getOrCreateInstance(document.getElementById('trkMyModal')).hide(); mailBadge_(TRK.my.mail); mlShowTab_('mailTab'); }
 function trkMyOpenMtn_(mtnNo) {
   var go = function () { bootstrap.Modal.getOrCreateInstance(document.getElementById('trkMyModal')).hide(); trkOpenMtn_(mtnNo); };
   if (TRK.data) return go();
@@ -9530,7 +9677,7 @@ function trkMyOpenMtn_(mtnNo) {
   .sh-ph { width: 40px; height: 40px; object-fit: cover; border-radius: 5px; border: 1px solid #CBD5E1; cursor: zoom-in; margin: 2px 3px 0 0; }
 </style>
 <script>
-var SHIP = { list: null, cur: null, cors: [], dirty: false, filter: 'ALL', q: '', diff: null, busy: false, thumbs: {} };
+var SHIP = { list: null, cur: null, cors: [], dirty: false, filter: 'ALL', q: '', diff: null, busy: false, thumbs: {}, mail: null };
 var SHIP_COLS = [ // [trường, nhãn, lớp ô]
   ['itemCode', 'IC', ''], ['description', 'Mô tả', 'w2 sh-ds'], ['pnSn', 'PN/SN', 'w2'], ['unit', 'ĐVT', ''], ['corQty', 'COR', 'sh-num'], ['binQty', 'Tồn (COR)', 'sh-num'], ['dtQty', 'SL gửi', ''],
   ['bin', 'Bin', ''], ['refNo', 'PO/WO/SOR', ''], ['packingNote', 'Packing note', 'w2'], ['remark', 'Remark', 'w2']];
@@ -9546,7 +9693,7 @@ function shVehicle_(d) { return (SHIP_VEHICLES[d.vehicleType] || '') + (d.vehicl
 /* ---------------- Danh sách phiếu ---------------- */
 function shipOpenTab_() { if (!SHIP.cur) shipLoadList_(); }
 function shipLoadList_() {
-  SHIP.cur = null; SHIP.dirty = false; SHIP.cors = []; SHIP.diff = null;
+  SHIP.cur = null; SHIP.dirty = false; SHIP.cors = []; SHIP.diff = null; SHIP.mail = null;
   if (!SHIP.list) shRoot_().innerHTML = '<div class="app-card p-3 text-muted">Đang tải…</div>'; else shipRenderList_();
   return apiCall('ship.list').then(function (r) { SHIP.list = r || []; if (!SHIP.cur) shipRenderList_(); }).catch(shErr_);
 }
@@ -9569,15 +9716,15 @@ function shipOpen_(id) {
   showLoading(true);
   apiCall('ship.get', { dtId: id }).then(function (d) { showLoading(false); shipShow_(d); }).catch(shErr_);
 }
-function shipShow_(d) { SHIP.cur = d; SHIP.cors = []; SHIP.dirty = false; SHIP.diff = null; SHIP.filter = 'ALL'; shipRender_(); window.scrollTo(0, 0); shipLoadThumbs_(); }
+function shipShow_(d) { SHIP.cur = d; SHIP.mail = null; SHIP.cors = []; SHIP.dirty = false; SHIP.diff = null; SHIP.filter = 'ALL'; shipRender_(); window.scrollTo(0, 0); shipLoadThumbs_(); }
 function shipBack_() {
   if (SHIP.dirty && !confirm('Phiếu có thay đổi chưa lưu. Bỏ các thay đổi này?')) return;
   shipLoadList_();
 }
 
 /* ---------------- Phiếu mới, nhập COR ---------------- */
-function shipBlankDt_() {
-  return apiCall('ship.nextNo', {}).then(function (r) {
+function shipBlankDt_(date) {
+  return apiCall('ship.nextNo', { date: date || '' }).then(function (r) {
     return { dtId: '', rev: 0, status: 'DRAFT', statusLabel: 'Phiếu mới', dtNo: r.dtNo, vehicleType: 'VESSEL', vehicleName: '', shipDate: '', destination: r.destination, mtnNo: '', refDoc: '', corNos: [],
       orderedDate: '', requiredDate: '', requestedBy: r.requestedBy, approvedBy: r.approvedBy, justification: 'Sent To Offshore', lines: [] };
   });
@@ -9616,27 +9763,28 @@ function shipReadFiles_(input) {
   }).catch(shErr_);
 }
 function shipLineFromCor_(l) { return Object.assign({}, l, { lineId: '', source: 'COR', dtQty: corSuggestQty(l), remark: '' }); }
+/** r.use (6.12.0, COR từ hộp thư): chỉ đưa các dòng này vào phiếu; yêu cầu gốc vẫn lưu đủ r.lines. r.quiet: màn duyệt đã báo rồi. */
 function shipAddCor_(r) {
-  var c = SHIP.cur, h = r.header, no = h.corNo;
+  var c = SHIP.cur, h = r.header, no = h.corNo, use = r.use || r.lines;
   if (SHIP.cors.some(function (x) { return x.corNo === no; })) { showToast(no + ' vừa được nhập rồi. Lưu phiếu trước khi nhập bản sửa đổi.', 'warning'); return; }
   var other = (SHIP.list || []).filter(function (d) { return d.dtId !== c.dtId && d.status !== 'CANCELLED' && d.corNos.indexOf(no) >= 0; })[0];
-  if (other) showToast(no + ' đã nằm trong phiếu ' + other.dtNo + '. Kiểm tra để không gửi trùng.', 'warning');
+  if (other && !r.quiet) showToast(no + ' đã nằm trong phiếu ' + other.dtNo + '. Kiểm tra để không gửi trùng.', 'warning');
   var had = c.lines.filter(function (l) { return l.corNo === no; });
   var entry = { corNo: no, requiredDate: h.requiredDate || '', lines: r.lines };
   if (had.length) { // COR sửa đổi: cho chọn từng thay đổi
-    var df = corDiff(had, r.lines);
-    if (!df.added.length && !df.changed.length && !df.removed.length) { showToast(no + ': không có thay đổi so với phiếu.', 'success'); return; }
+    var df = corDiff(had, use);
+    if (!df.added.length && !df.changed.length && !df.removed.length) { if (!r.quiet) showToast(no + ': không có thay đổi so với phiếu.', 'success'); return; }
     SHIP.diff = (SHIP.diff || []).concat([{ entry: entry, df: df }]);
     return;
   }
   SHIP.cors.push(entry); SHIP.dirty = true;
-  c.lines = c.lines.concat(r.lines.map(shipLineFromCor_));
+  c.lines = c.lines.concat(use.map(shipLineFromCor_));
   if (h.orderedDate && (!c.orderedDate || h.orderedDate < c.orderedDate)) c.orderedDate = h.orderedDate;
   if (h.requiredDate && (!c.requiredDate || h.requiredDate < c.requiredDate)) c.requiredDate = h.requiredDate;
   if (!c.requestedBy && h.orderedBy) c.requestedBy = h.orderedBy;
   if (/chopper/i.test(h.justification || '') && !c.vehicleName) c.vehicleType = 'CHOPPER';
   if (shipLookCount_()) SHIP.filter = 'LOOK';
-  showToast(no + ': đã đọc ' + r.lines.length + ' dòng.', 'success');
+  if (!r.quiet) showToast(no + ': đã đọc ' + r.lines.length + ' dòng.', 'success');
 }
 function shipApplyDiff_(i, ok) {
   var x = SHIP.diff[i], c = SHIP.cur;
@@ -9734,7 +9882,7 @@ function shipRender_() {
       fld('vehicleName', 'Tên tàu hoặc số chuyến') + fld('shipDate', 'Ngày đi *', 'date') + fld('destination', 'Điểm đến *') +
       '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="sh_mtnNo">Số MTN (giàn cấp)</label><div class="input-group"><input class="form-control" id="sh_mtnNo" value="' + shE_(c.mtnNo) + '"' + (ed || (c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED') ? '' : ' disabled') +
         ' placeholder="Nhập sau được" onchange="' + (ed ? 'shipSet_(\'mtnNo\',this.value.trim())' : '') + '">' + (!ed && c.dtId && authHas('SHIP_EDIT') && c.status !== 'CANCELLED' ? '<button class="btn btn-outline-primary" onclick="shipSetMtn_()">Lưu</button>' : '') + '</div></div>' +
-      fld('refDoc', 'Ref. Doc.') + fld('orderedDate', 'Ngày yêu cầu', 'date') + fld('requestedBy', 'Requested by') + fld('approvedBy', 'Approved by') + fld('justification', 'Justification', 'text', 'col-12 col-lg-6') + '</div></div>' + shipDiffHtml_() + shipTodoHtml_() +
+      fld('refDoc', 'Ref. Doc.') + fld('orderedDate', 'Ngày yêu cầu', 'date') + fld('requestedBy', 'Requested by') + fld('approvedBy', 'Approved by') + fld('justification', 'Justification', 'text', 'col-12 col-lg-6') + '</div>' + (SHIP.mail ? '<div class="ml-note">Lấy từ email ' + shE_(SHIP.mail.docNo) + '. Lưu phiếu là duyệt email này.' + (SHIP.mail.rest.length ? ' ' + SHIP.mail.rest.length + ' dòng tách ra vẫn ở Hộp thư để lập DT khác.' : '') + '</div>' : '') + '</div>' + shipDiffHtml_() + shipTodoHtml_() +
     '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><div class="d-flex flex-wrap gap-2 align-items-center">' + corNos.map(function (n) { return '<span class="sh-cor"><b>' + shE_(n) + '</b> · ' + c.lines.filter(function (l) { return l.corNo === n; }).length + ' dòng</span>'; }).join('') +
       (c.requiredDate ? '<span class="small text-muted">Giàn cần ngày ' + shDate_(c.requiredDate) + '</span>' : '') + '</div>' +
       (ed ? '<div class="d-flex gap-2 sh-acts">' + btn('btn-outline-primary btn-sm', 'shipPick_()', 'ti-file-spreadsheet', corNos.length ? 'Thêm COR hoặc bản sửa đổi' : 'Nhập COR') + btn('btn-outline-primary btn-sm', 'shipAddLine_()', 'ti-plus', 'Thêm dòng') + '</div>' : '') + '</div>' +
@@ -9749,6 +9897,7 @@ function shipCall_(action, data, msg) {
   SHIP.busy = true; showLoading(true);
   return apiCall(action, data).then(function (d) {
     SHIP.busy = false; showLoading(false); SHIP.list = null;
+    if (data.mailId) { if (data.mailRest.length) showToast('Còn ' + data.mailRest.length + ' dòng tách ra ở Hộp thư, chưa lập DT.', 'warning'); mailLoad_(); }
     var f = SHIP.filter; shipShow_(d); if (action === 'ship.save') { SHIP.filter = f; shipRender_(); }
     if (msg) showToast(msg, 'success'); return d;
   });
@@ -9757,7 +9906,9 @@ function shLines_() { return SHIP.cur.lines.filter(function (l) { return l.sourc
 function shipSaveData_() {
   var c = SHIP.cur, why = SHIP.diff ? 'Còn COR sửa đổi chưa chọn áp dụng hay bỏ qua.' : shipProblem(c, shLines_(), c.status === 'PACKING');
   if (why) { showToast(why, 'warning'); return null; }
-  return { dtId: c.dtId, rev: c.rev, header: c, lines: shLines_(), cors: SHIP.cors };
+  var p = { dtId: c.dtId, rev: c.rev, header: c, lines: shLines_(), cors: SHIP.cors }, m = SHIP.mail;
+  if (m && SHIP.cors.some(function (x) { return x.corNo === m.docNo; })) { p.mailId = m.id; p.mailRest = m.rest; } // lưu phiếu = duyệt email
+  return p;
 }
 function shipPayload_(p) { var h = Object.assign({}, p.header); delete h.lines; delete h.photos; delete h.progress; return Object.assign({}, p, { header: h }); }
 function shipSave_() { var p = shipSaveData_(); if (p) shipCall_('ship.save', shipPayload_(p), 'Đã lưu phiếu.').catch(shErr_); }
@@ -10307,6 +10458,190 @@ function pkExtraSave_() {
 }
 </script>
 
+<!-- 6.12.0 Phần A (docs/decisions/6120_Hop_thu_COR_MTN.md, duyệt 27/12/2026): hộp thư COR / MTN, duyệt COR thành phiếu DT, Quản trị → Hộp thư email. -->
+<style>
+  body:not(.perm-MAIL_REVIEW) .need-MAIL_REVIEW { display: none !important; }
+  .ml-cnt { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #C62828; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+  .ml-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .ml-tabs button { border: 1px solid var(--bd-border); background: #fff; border-radius: 6px; padding: 7px 12px; }
+  .ml-tabs button.on { background: #0F172A; border-color: #0F172A; color: #fff; font-weight: 600; }
+  .ml-list td, .ml-list th, .ml-lines td { vertical-align: middle; } .ml-list .f { overflow-wrap: anywhere; }
+  .ml-note { border: 1px solid #FCD34D; background: #FFFBEB; border-radius: 6px; padding: 8px 12px; margin-top: 10px; }
+  .ml-pick button.on { background: #2563EB; border-color: #2563EB; color: #fff; }
+  @media (max-width: 767.98px) {
+    .ml-list thead, .ml-lines thead { display: none; }
+    .ml-list, .ml-list tbody, .ml-lines, .ml-lines tbody { display: block; }
+    .ml-list tr, .ml-lines tr { display: block; border: 1px solid #E5E7EB; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; background: #fff; }
+    .ml-list td, .ml-lines td { display: block; border: 0 !important; padding: 2px 0 !important; }
+    .ml-list td:empty, .ml-lines td:empty { display: none; }
+    .ml-lines td[data-l]::before { content: attr(data-l) ': '; color: #64748B; }
+    .ml-list td .btn { padding: 9px 14px; margin-top: 6px; }
+    .ml-foot { position: sticky; bottom: 0; background: #fff; border-top: 1px solid #E5E7EB; padding: 10px 0; margin-bottom: 0; } .ml-foot .btn { flex: 1; padding: 11px 6px; }
+    .ml-pick .btn { padding: 9px 14px; }
+  }
+</style>
+<script>
+var MAIL = { tab: 'todo', data: null, cur: null, busy: false, admin: null };
+
+function mlErr_(e) { MAIL.busy = false; showLoading(false); showToast((e && e.message) || 'Có lỗi xảy ra.', 'danger'); if (e && e.code === 'CONFLICT') { MAIL.cur = null; mailLoad_(); } }
+function mlRoot_() { return document.getElementById('mailRoot'); }
+function mlWhen_(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(iso || ''); return m ? m[4] + ' ' + m[3] + '/' + m[2] + (m[1] === String(new Date().getFullYear()) ? '' : '/' + m[1]) : ''; }
+function mlTag_(t) { return '<span class="sh-t ' + (t === 'COR' ? 'sh-in' : t === 'MTN' ? 'sh-ok' : 'sh-no') + '">' + shE_(MAIL_TYPES[t] || 'Chưa rõ') + '</span>'; }
+function mlShowTab_(id) { var b = document.querySelector('[data-bs-target="#' + id + '"]'); if (b) bootstrap.Tab.getOrCreateInstance(b).show(); }
+
+/** Số việc trên thanh bên trái: COR chờ duyệt và file cần xem. */
+function mailBadge_(n) { var el = document.querySelector('#navMail .ml-cnt'); if (!el) return; el.textContent = n > 99 ? '99+' : n; el.classList.toggle('d-none', !n); }
+
+/* ---------------- Danh sách ---------------- */
+function mailOpenTab_() { if (!MAIL.cur) mailLoad_(); }
+function mailLoad_() {
+  if (!authHas('MAIL_REVIEW')) return Promise.resolve();
+  var tab = MAIL.tab; if (!MAIL.data) mlRoot_().innerHTML = '<div class="app-card p-3 text-muted">Đang tải…</div>';
+  return apiCall('mail.list', { tab: tab }).then(function (r) { if (MAIL.tab !== tab) return; MAIL.data = r; mailBadge_(r.act); if (!MAIL.cur) mailRenderList_(); }).catch(mlErr_);
+}
+function mailTab_(k) { MAIL.tab = k; MAIL.data = Object.assign({}, MAIL.data, { tab: k, items: null }); mailRenderList_(); mailLoad_(); }
+function mlSum_(x) {
+  var s = x.sum || {};
+  if (x.type === 'COR') return (s.lines || 0) + ' dòng' + (s.vehicle || s.date ? ', ' + [s.vehicle === 'CHOPPER' ? 'chopper' : s.vehicle === 'VESSEL' ? 'tàu' : '', shDate_(s.date)].filter(Boolean).join(' ') : '');
+  if (x.type === 'MTN') return [(s.lines || 0) + ' dòng', s.vessel, shDate_(s.date)].filter(Boolean).join(', ');
+  return '';
+}
+function mlLast_(r) {
+  var l = r.last, t = l ? (l.error ? '<span class="text-danger">Lần quét ' + mlWhen_(l.at) + ' bị lỗi: ' + shE_(l.error) + '</span>' : 'Quét lần cuối ' + mlWhen_(l.at)) : 'Chưa quét lần nào';
+  return t + '. ' + (r.trigger ? 'Tự quét ' + r.every + ' phút một lần, 0' + r.hours.from + ':00–' + r.hours.to + ':00.' : 'Chưa bật quét tự động' + (r.canManage ? ' (Quản trị hệ thống → Hộp thư email).' : ', báo Quản trị.'));
+}
+function mailRenderList_() {
+  var r = MAIL.data, n = r.counts, items = r.items;
+  var row = function (x) {
+    var act = '', st = '', id = shE_(x.id);
+    if (x.tab === 'todo' && x.type === 'COR') { act = '<button class="btn btn-sm btn-primary" onclick="mailOpen_(\'' + id + '\')">Xem và duyệt</button>'; st = x.rest ? '<span class="sh-t sh-wa">Còn ' + x.rest + ' dòng đã tách, chưa lập DT</span> Phiếu ' + shE_(x.dtNos) : (x.sum.look ? '<span class="sh-t sh-wa">' + x.sum.look + ' điều cần xem</span>' : ''); }
+    else if (x.tab === 'todo') { st = '<span class="sh-t sh-no">Chưa hỗ trợ duyệt</span>'; act = '<button class="btn btn-sm btn-outline-secondary" onclick="mailSkip_(\'' + id + '\')">Bỏ qua</button>'; }
+    else if (x.tab === 'review') { st = '<span class="text-danger">' + shE_(x.reason) + '</span>'; act = ['COR', 'MTN'].map(function (t) { return '<button class="btn btn-sm btn-outline-primary" onclick="mailType_(\'' + id + '\',\'' + t + '\')">Là ' + t + '</button>'; }).join(' ') + ' <button class="btn btn-sm btn-outline-secondary" onclick="mailSkip_(\'' + id + '\')">Bỏ qua</button>'; }
+    else if (x.tab === 'done') st = 'Phiếu <b>' + shE_(x.dtNos) + '</b><div class="small text-muted">' + shE_(x.by) + ' · ' + mlWhen_(x.at) + (x.reason ? ' · ' + shE_(x.reason) : '') + '</div>';
+    else { st = '<span class="sh-t sh-no">' + shE_(x.statusLabel) + '</span> ' + shE_(x.reason) + (x.by ? '<div class="small text-muted">' + shE_(x.by) + ' · ' + mlWhen_(x.at) + '</div>' : ''); if (x.status === 'SKIPPED') act = '<button class="btn btn-sm btn-outline-secondary" onclick="mailReopen_(\'' + id + '\')">Đưa lại</button>'; }
+    return '<tr><td>' + mlTag_(x.type) + '</td><td class="f"><b>' + shE_(x.docNo || x.file) + '</b>' + (x.docNo ? '<div class="small text-muted">' + shE_(x.file) + '</div>' : '') + '</td><td>' + shE_(mlSum_(x)) + '</td><td class="text-nowrap">' + mlWhen_(x.received) + '</td><td>' + st + '</td><td class="text-end">' + act + '</td></tr>';
+  };
+  var empty = { todo: 'Không có phiếu nào chờ duyệt.', review: 'Không có file nào cần xem.', done: 'Chưa duyệt phiếu nào.', skipped: 'Chưa bỏ qua email nào.' }[r.tab];
+  mlRoot_().innerHTML = '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3"><div><h5 class="mb-1">Hộp thư COR / MTN</h5><div class="small text-muted">' + mlLast_(r) + '</div></div>' +
+    '<div class="d-flex flex-wrap gap-2">' + (r.canManage ? '<button class="btn btn-outline-secondary" onclick="mailAdminOpen_()">Người gửi, email cũ</button>' : '') + '<button class="btn btn-primary" onclick="mailScan_()"><i class="ti ti-refresh"></i> Quét ngay</button></div></div>' +
+    '<div class="ml-tabs">' + Object.keys(MAIL_TABS).map(function (k) { return '<button class="' + (k === r.tab ? 'on' : '') + '" onclick="mailTab_(\'' + k + '\')">' + MAIL_TABS[k] + ' ' + n[k] + '</button>'; }).join('') + '</div>' +
+    (!items ? '<div class="text-muted py-3">Đang tải…</div>' : items.length ? '<table class="table ml-list mb-0"><thead><tr><th>Loại</th><th>Số phiếu</th><th>Nội dung</th><th>Nhận lúc</th><th>' + (r.tab === 'done' ? 'Kết quả' : r.tab === 'skipped' ? 'Lý do' : 'App báo') + '</th><th></th></tr></thead><tbody>' + items.map(row).join('') + '</tbody></table>' : '<div class="text-muted py-3">' + empty + '</div>') + '</div>';
+}
+function mlCall_(action, data) { if (MAIL.busy) return Promise.reject({ message: 'Đang xử lý, chờ một chút.' }); MAIL.busy = true; showLoading(true); return apiCall(action, data).then(function (r) { MAIL.busy = false; showLoading(false); return r; }); }
+function mailScan_() {
+  mlCall_('mail.scan').then(function (r) {
+    var p = [[r.cor, 'COR'], [r.mtn, 'MTN'], [r.review, 'cần xem'], [r.skipped, 'bỏ qua'], [r.dup, 'trùng file đã đọc']].filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; });
+    showToast(r.files ? 'Đã đọc ' + r.files + ' file: ' + p.join(', ') + '.' + (r.more ? ' Còn file, bấm quét lần nữa.' : '') : 'Không có file mới.', r.files ? 'success' : 'info'); mailLoad_();
+  }).catch(mlErr_);
+}
+function mailSkip_(id, why) {
+  if (why === undefined) { why = prompt('Lý do bỏ qua:'); if (why === null) return; if (!why.trim()) { showToast('Cần ghi lý do bỏ qua.', 'warning'); return; } }
+  mlCall_('mail.skip', { id: id, reason: why.trim() }).then(function () { MAIL.cur = null; showToast('Đã bỏ qua. Xem lại ở tab Đã bỏ qua.', 'success'); mailLoad_(); }).catch(mlErr_);
+}
+function mailReopen_(id) { mlCall_('mail.reopen', { id: id }).then(function () { showToast('Đã đưa lại hộp thư.', 'success'); mailLoad_(); }).catch(mlErr_); }
+function mailType_(id, t) { mlCall_('mail.setType', { id: id, type: t }).then(function (r) { showToast(r.docNo + ': đã nhận là ' + t + '.', 'success'); mailLoad_(); }).catch(mlErr_); }
+
+/* ---------------- Duyệt COR ---------------- */
+function mailOpen_(id) {
+  mlCall_('mail.get', { id: id }).then(function (m) {
+    MAIL.cur = m; m.split = {};
+    // COR đã tách nhiều phiếu: chọn phiếu mà nếu đưa vào đó thì ít khác biệt nằm ở phiếu khác nhất
+    var has = m.dts.filter(function (t) { return t.has && (t.status === 'DRAFT' || t.status === 'PACKING'); }).sort(function (a, b) { return mlUseOf_(m, a.dtId).notes.length - mlUseOf_(m, b.dtId).notes.length; })[0], d1 = m.trip.date || m.header.requiredDate || '';
+    m.to = has && !m.restIds.length ? has.dtId : ''; // COR sửa đổi: mặc định vào phiếu đang có COR này
+    m.f = { vehicleType: m.trip.vehicle || (/chopper/i.test(m.header.justification || '') ? 'CHOPPER' : 'VESSEL'), vehicleName: '', shipDate: d1, destination: '' };
+    mailRenderCor_(); window.scrollTo(0, 0);
+  }).catch(mlErr_);
+}
+/** Dòng sẽ vào phiếu dtId. Phần đã tách mà đưa về phiếu đang có COR này thì tính cả dòng sẵn có của phiếu, để không bị coi là bỏ dòng. */
+function mlUseOf_(m, dtId) {
+  var mine = m.inDts.filter(function (x) { return x.dtId === dtId; }).map(function (x) { return x.corLineId; });
+  return mailLinesFor(m.lines, m.inDts.filter(function (x) { return x.dtId !== dtId; }), m.restIds.length ? m.restIds.concat(mine) : []);
+}
+function mlUse_() { return mlUseOf_(MAIL.cur, MAIL.cur.to); }
+function mlDest_(lines) { var a = lines.map(function (l) { return mailLineDest(l.packingNote); }); return a.length && a[0] && a.every(function (x) { return x === a[0]; }) ? a[0] : MAIL.cur.destination; }
+function mailSet_(f, v) { MAIL.cur.f[f] = v; if (f === 'shipDate') mailRenderCor_(); }
+function mailTo_(v) { MAIL.cur.to = v; MAIL.cur.split = {}; mailRenderCor_(); }
+function mailSplit_(id, on) { MAIL.cur.split[id] = on; mailRenderCor_(); }
+function mailBack_() { MAIL.cur = null; mailRenderList_(); mailLoad_(); }
+function mailRenderCor_() {
+  var m = MAIL.cur, u = mlUse_(), all = u.use.map(shipLineFromCor_), f = m.f, notes = u.notes.slice(), req = m.header.requiredDate;
+  m.dts.forEach(function (t) { if (t.has && t.dtId !== m.to) notes.unshift(m.docNo + ' đã có trong phiếu ' + t.dtNo + ' (' + t.statusLabel + '). Các dòng ở phiếu đó không đưa vào lần nữa.' + (t.status === 'LOCKED' ? ' Muốn sửa phiếu đó, LOG Lead mở khóa trước.' : '')); });
+  var rows = all.map(function (l) { var fl = shipLineFlags(l, all), dest = mailLineDest(l.packingNote); return { l: l, fl: fl, dest: dest, look: !!dest || shipNeedsLook(fl) }; }).sort(function (a, b) { return b.look - a.look; });
+  var inp = function (k, label, type) { return '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="ml_' + k + '">' + label + '</label><input class="form-control" id="ml_' + k + '" type="' + (type || 'text') + '" value="' + shE_(k === 'destination' ? f[k] || mlDest_(all.filter(function (l) { return !m.split[l.corLineId]; })) : f[k]) + '" onchange="mailSet_(\'' + k + '\',this.value.trim())"></div>'; };
+  var nSplit = all.filter(function (l) { return m.split[l.corLineId]; }).length;
+  mlRoot_().innerHTML = '<div class="app-card p-3 mb-3"><button class="btn btn-sm btn-link px-0" onclick="mailBack_()"><i class="ti ti-arrow-left"></i> Hộp thư</button><h5 class="mb-1">Duyệt ' + shE_(m.docNo) + '</h5>' +
+    '<div class="small text-muted mb-3" style="overflow-wrap:anywhere">' + shE_(m.file) + ' · nhận ' + mlWhen_(m.received) + ' · ' + shE_(m.sender) + '</div>' +
+    '<div class="row g-2"><div class="col-12 col-lg-6"><label class="form-label small mb-1" for="ml_to">Đưa vào</label><select class="form-select" id="ml_to" onchange="mailTo_(this.value)"><option value="">Lập DT mới</option>' +
+      m.dts.filter(function (t) { return t.status === 'DRAFT' || t.status === 'PACKING'; }).map(function (t) { return '<option value="' + shE_(t.dtId) + '"' + (t.dtId === m.to ? ' selected' : '') + '>' + shE_([t.dtNo, shVehicle_(t), shDate_(t.shipDate), t.statusLabel].filter(Boolean).join(' · ')) + '</option>'; }).join('') + '</select></div>' +
+      (m.to ? '' : '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="ml_vehicleType">Phương tiện</label><select class="form-select" id="ml_vehicleType" onchange="mailSet_(\'vehicleType\',this.value)">' + Object.keys(SHIP_VEHICLES).map(function (k) { return '<option value="' + k + '"' + (f.vehicleType === k ? ' selected' : '') + '>' + SHIP_VEHICLES[k] + '</option>'; }).join('') + '</select></div>' +
+        inp('vehicleName', 'Tên tàu hoặc số chuyến') + inp('shipDate', 'Ngày đi', 'date') + inp('destination', 'Điểm đến')) + '</div>' +
+    (!m.to && m.trip.date && req && m.trip.date !== req ? '<div class="ml-note"><b>Xem ngày đi.</b> Tên file ghi ' + shDate_(m.trip.date) + ', ngày giàn cần trong COR là ' + shDate_(req) + '. <span class="ml-pick d-inline-flex gap-2 mt-1">' + [m.trip.date, req].map(function (x) { return '<button class="btn btn-sm btn-outline-secondary' + (f.shipDate === x ? ' on' : '') + '" onclick="mailSet_(\'shipDate\',\'' + x + '\')">' + shDate_(x) + '</button>'; }).join('') + '</span></div>' : '') +
+    notes.map(function (t) { return '<div class="ml-note">' + shE_(t) + '</div>'; }).join('') + '</div>' +
+    '<div class="app-card p-3">' + (rows.length ? '<table class="table ml-lines"><thead><tr><th>IC</th><th>Mô tả</th><th>ĐVT</th><th class="sh-num">COR</th><th class="sh-num">Tồn (COR)</th><th class="sh-num">SL gửi</th><th>Bin</th><th>App báo</th></tr></thead><tbody>' +
+      rows.map(function (x) {
+        var l = x.l, off = m.split[l.corLineId], id = shE_(l.corLineId);
+        return '<tr' + (off ? ' style="opacity:.75"' : '') + '><td><b>' + shE_(l.itemCode || 'Không mã') + '</b></td><td>' + shE_(l.description) + '</td><td data-l="ĐVT"><b>' + shE_(l.unit) + '</b></td><td class="sh-num text-start text-md-end" data-l="COR">' + shE_(l.corQty) + '</td><td class="sh-num text-start text-md-end" data-l="Tồn (COR)">' + shE_(l.binQty) + '</td><td class="sh-num text-start text-md-end" data-l="SL gửi"><b>' + shE_(l.dtQty) + '</b></td><td data-l="Bin">' + shE_(l.bin) + '</td><td>' +
+          (l.packingNote ? '<div class="small">Ghi chú: ' + shE_(l.packingNote) + '</div>' : '') + shipFlagsHtml_(x.fl) +
+          (x.dest ? '<div class="ml-pick d-flex gap-2 mt-1"><button class="btn btn-sm btn-outline-secondary' + (off ? '' : ' on') + '" onclick="mailSplit_(\'' + id + '\',false)">Giữ</button><button class="btn btn-sm btn-outline-secondary' + (off ? ' on' : '') + '" onclick="mailSplit_(\'' + id + '\',true)">Tách DT ' + x.dest + '</button></div>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="text-muted py-2">Mọi dòng của COR này đã nằm trong phiếu khác.</div>') +
+    (nSplit ? '<div class="small text-muted mb-2">' + nSplit + ' dòng tách ra vẫn ở Hộp thư sau khi duyệt, để lập DT khác.</div>' : '') +
+    '<div class="d-flex justify-content-end gap-2 ml-foot"><button class="btn btn-outline-secondary" onclick="mailSkip_(\'' + shE_(m.id) + '\')">Bỏ qua</button>' +
+      (rows.length > nSplit ? '<button class="btn ' + (m.to ? 'btn-primary' : 'btn-outline-primary') + '" onclick="mailToDt_(false)">' + (m.to ? 'Đưa vào phiếu' : 'Mở phiếu để sửa') + '</button>' + (m.to ? '' : '<button class="btn btn-primary" onclick="mailToDt_(true)">Duyệt, chuyển kho đóng</button>') : '') + '</div></div>';
+}
+/** Đưa COR vào phiếu DT ở Hàng đi biển. go = true: đủ thông tin thì lưu và chuyển kho luôn, thiếu thì dừng ở phiếu để LOG điền. */
+function mailToDt_(go) {
+  var m = MAIL.cur;
+  if (SHIP.cur && SHIP.dirty && !confirm('Phiếu đang mở ở Hàng đi biển có thay đổi chưa lưu. Bỏ các thay đổi đó?')) return;
+  var u = mlUse_(), use = u.use, rest = use.filter(function (l) { return m.split[l.corLineId]; }).map(function (l) { return l.corLineId; });
+  use = use.filter(function (l) { return rest.indexOf(l.corLineId) < 0; });
+  if (u.notes.length && !confirm('Phiếu khác cũng cần sửa:\n' + u.notes.join('\n') + '\n\nDuyệt xong, email này đóng lại. Nhớ sửa phiếu đó ở Hàng đi biển. Tiếp tục?')) return;
+  var dest = m.f.destination || mlDest_(use), base = m.to ? apiCall('ship.get', { dtId: m.to }) : shipBlankDt_(m.f.shipDate);
+  MAIL.busy = true; showLoading(true);
+  Promise.all([base, SHIP.list ? null : apiCall('ship.list').then(function (r) { SHIP.list = r || []; })]).then(function (x) {
+    MAIL.busy = false; showLoading(false); shipShow_(x[0]);
+    shipAddCor_({ header: m.header, lines: m.lines, use: use, quiet: true });
+    if (!SHIP.diff && !SHIP.cors.length) { // COR gửi lại nhưng không đổi gì
+      var why = 'Không khác phiếu ' + x[0].dtNo; shipLoadList_();
+      if (u.notes.length) { showToast(why + '. Khác biệt nằm ở phiếu khác, chọn phiếu đó ở ô Đưa vào.', 'warning'); return; }
+      if (confirm(m.docNo + ' không khác phiếu ' + x[0].dtNo + '. Bỏ qua email này?')) mailSkip_(m.id, why);
+      return;
+    }
+    if (!m.to) Object.assign(SHIP.cur, { vehicleType: m.f.vehicleType, vehicleName: m.f.vehicleName, shipDate: m.f.shipDate, destination: dest });
+    SHIP.mail = { id: m.id, docNo: m.docNo, rest: rest };
+    MAIL.cur = null; MAIL.data = null; shipRender_(); mlShowTab_('shipmentTab');
+    if (go) shipStart_();
+  }).catch(mlErr_);
+}
+
+/* ---------------- Quản trị → Hộp thư email ---------------- */
+function mailAdminOpen_() { openAdminPanel_(); var b = document.querySelector('[data-admin-tab="mail"]'); if (b) b.click(); }
+if (typeof ADMIN_RENDER !== 'undefined') ADMIN_RENDER.mail = function () { adminBody_('<div class="text-muted">Đang tải…</div>'); apiCall('mail.settings').then(mailAdmin_).catch(adminErr_); };
+function mailAdmin_(r) {
+  if (ADMIN_UI.tab !== 'mail') return;
+  MAIL.admin = r; r.edit = r.senders.map(function (x) { return Object.assign({}, x); }); mailAdminDraw_();
+}
+function mailAdminDraw_() {
+  var r = MAIL.admin, ro = r.router, day = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10), week = new Date(Date.now() + 7 * 36e5 - 7 * 864e5).toISOString().slice(0, 10), last = r.last;
+  adminBody_('<div class="mb-3">Luồng Power Automate chung với Vessel và Trực thăng lưu file Excel của người gửi dưới đây vào thư mục Drive <b>' + shE_(r.folder) + '</b>. App đọc và phân loại COR, MTN. Không cần sửa Power Automate khi thêm người gửi.</div>' +
+    (ro.ok ? '' : '<div class="alert alert-danger py-2">' + shE_(ro.error) + '</div>') +
+    '<div class="d-flex flex-wrap align-items-center gap-2 mb-3"><span class="badge bg-' + (r.trigger ? 'success' : 'secondary') + '">' + (r.trigger ? 'Đang quét ' + r.every + ' phút một lần, 0' + r.hours.from + ':00–' + r.hours.to + ':00' : 'Đang tắt quét tự động') + '</span>' +
+      '<button class="btn btn-sm ' + (r.trigger ? 'btn-outline-danger' : 'btn-primary') + '" onclick="mailAdminSet_(\'mail.setTrigger\',{on:' + !r.trigger + '},\'' + (r.trigger ? 'Đã tắt quét.' : 'Đã bật quét.') + '\')">' + (r.trigger ? 'Tắt quét' : 'Bật quét') + '</button>' +
+      '<span class="small text-muted">' + (last ? (last.error ? 'Lần quét ' + mlWhen_(last.at) + ' bị lỗi: ' + shE_(last.error) : 'Quét lần cuối ' + mlWhen_(last.at) + ', ' + last.files + ' file') : 'Chưa quét lần nào') + '</span></div>' +
+    '<h6>Người gửi</h6>' + (r.edit.length ? r.edit.map(function (x, i) {
+      return '<div class="row g-2 mb-2 align-items-center"><div class="col-12 col-md-5"><input class="form-control" type="email" aria-label="Địa chỉ email" placeholder="Địa chỉ email" value="' + shE_(x.email) + '" onchange="MAIL.admin.edit[' + i + '].email=this.value"></div><div class="col-6 col-md-4"><input class="form-control" aria-label="Tên gọi" placeholder="Tên gọi" value="' + shE_(x.label) + '" onchange="MAIL.admin.edit[' + i + '].label=this.value"></div>' +
+        '<div class="col-3 col-md-2"><label><input type="checkbox" class="form-check-input"' + (x.active ? ' checked' : '') + ' onchange="MAIL.admin.edit[' + i + '].active=this.checked"> Đang dùng</label></div><div class="col-3 col-md-1 text-end"><button class="btn btn-sm btn-outline-danger" aria-label="Bỏ người gửi" onclick="MAIL.admin.edit.splice(' + i + ',1);mailAdminDraw_()"><i class="ti ti-trash"></i></button></div></div>';
+    }).join('') : '<div class="text-muted mb-2">Chưa có người gửi.</div>') +
+    '<div class="d-flex gap-2 mb-2"><button class="btn btn-sm btn-outline-primary" onclick="MAIL.admin.edit.push({email:\'\',label:\'\',active:true});mailAdminDraw_()">Thêm người gửi</button><button class="btn btn-sm btn-primary" onclick="mailAdminSet_(\'mail.saveSenders\',{senders:MAIL.admin.edit},\'Đã lưu người gửi.\')">Lưu người gửi</button></div>' +
+    '<div class="small text-muted mb-3">' + (ro.ok ? 'Luồng email đang nhận cho Kho: ' + (ro.mine.length ? shE_(ro.mine.join(', ')) : 'chưa có') + '. App khác dùng chung: ' + (shE_(ro.others.join(', ')) || 'không có') + '.' : '') + '</div>' +
+    '<h6>Lấy lại email cũ</h6><div class="d-flex flex-wrap gap-2 align-items-end"><div><label class="form-label small mb-1" for="mlFrom">Từ ngày</label><input type="date" class="form-control" id="mlFrom" value="' + week + '"></div><div><label class="form-label small mb-1" for="mlTo">Đến ngày</label><input type="date" class="form-control" id="mlTo" value="' + day + '"></div>' +
+      '<button class="btn btn-outline-primary" onclick="mailAdminSet_(\'mail.backfill\',{from:document.getElementById(\'mlFrom\').value,to:document.getElementById(\'mlTo\').value},\'Đã gửi yêu cầu. Khoảng 15 phút nữa có file, bấm Quét ngay để đọc.\')">Lấy email cũ</button></div>' +
+    (ro.requests.length ? '<div class="small text-muted mt-2">Yêu cầu gần đây: ' + ro.requests.map(function (q) { return shE_(q.email + ' ' + q.range + ', lúc ' + mlWhen_(q.at)); }).join('; ') + '</div>' : ''), 'mail');
+}
+function mailAdminSet_(action, data, msg) { mlCall_(action, data).then(function (r) { showToast(msg, 'success'); mailAdmin_(r); }).catch(function (e) { MAIL.busy = false; showLoading(false); adminErr_(e); }); }
+
+document.addEventListener('DOMContentLoaded', function () { var b = document.querySelector('[data-bs-target="#mailTab"]'); if (b) b.addEventListener('shown.bs.tab', mailOpenTab_); });
+</script>
+
 <style>
   /* 6.10.0 Phần A — app cài từ trình duyệt (docs/decisions/6100_App_tren_dien_thoai.md) */
   .pwa-card { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 9600; background: #fff; color: #0B2545;
@@ -10469,7 +10804,7 @@ pwaInit_();
   // =====================================================================
   const I18N_EN = {
   'Thiết lập quản trị ngay':'Set up admin now',
-  'Hàng đi biển':'Offshore shipments',
+  'Hàng đi biển':'Offshore shipments','Hộp thư':'Inbox',
   '(mã mới — tự cấp khi lưu)':'(new code — assigned on save)','Chọn mẫu từ mã có sẵn':'Copy from existing code','Chọn mẫu':'Copy from','Dùng':'Use','Thông tin của mã được chọn sẽ chép vào dòng mới. Khi lưu, dòng mới vẫn nhận mã BL mới thuộc phiếu nhập này.':'The selected item\'s info is copied into the new line. On save, the new line still gets a new BL code under this inbound document.','Đã chép thông tin từ':'Copied info from','Nhập số lượng, bin, serial cho dòng mới.':'Enter qty, bin and serial for the new line.',
   '(mã mới)':'(new code)','Chưa chọn mã nào.':'No code selected.','Chưa có quản trị. Bấm "Người được sửa phiếu" để thiết lập quản trị lần đầu.':'No admin yet. Click "Authorized editors" to set up the first admin.','Chưa có quản trị. Thiết lập quản trị đầu tiên (chỉ làm được 1 lần).':'No admin yet. Set up the first admin (one time only).','Còn':'Available','Cụm mới (OUTPUT): sửa thông tin, SL, bin. Linh kiện (COMPONENT): thêm/bớt/đổi SL — linh kiện bỏ ra quay lại vendor.':'New assembly (OUTPUT): edit info, qty, bin. Components: add/remove/change qty — removed components go back to the vendor.','GIÀN':'ASSET','Giảm SL / xóa dòng = hàng quay lại vendor. Thêm mã BL phải đang ở vendor.':'Reduce qty / remove line = goods go back to the vendor. Added BL codes must be at the vendor.','Giảm SL / xóa dòng = trả hàng về nơi xuất. Thêm mã BL phải còn tồn. Đổi "Nơi nhận" ở đầu phiếu = sửa thông tin; đổi ở từng dòng = chuyển hàng sang nơi khác.':'Reduce qty / remove line = goods return to origin. Added BL codes must have stock. Changing Destination in the header = correct info; changing it on a line = move goods elsewhere.','Hiển thị':'Showing','Không có mã phù hợp.':'No matching codes.','Lý do':'Reason','MÔ TẢ':'DESCRIPTION','Mã PIN (4–8 số)':'PIN (4–8 digits)','Mọi thao tác dưới đây cần tên + PIN quản trị.':'All actions below require admin name + PIN.','Ngày':'Date','Nhập mã':'Type code','NƠI NHẬN (dòng)':'DESTINATION (line)','PIN mới cho':'New PIN for','Quyền':'Role','SL thêm':'Qty to add','Sửa trực tiếp thông tin hàng, số lượng, bin. Hàng mới: để trống BACKLOAD ID, hệ thống tự cấp mã.':'Edit item info, qty, bin directly. New item: leave BACKLOAD ID blank, a code is assigned automatically.','Thêm':'Add','Thêm vào phiếu':'Add to document','Toàn bộ số lượng của phiếu sẽ được đảo lại. Chỉ quản trị được hủy phiếu.':'All quantities on this document will be reversed. Only admins can cancel documents.','TÌNH TRẠNG':'CONDITION','Tên':'Name','Tìm mã BL, item code, mô tả, PN, serial, MTN...':'Search BL, item code, description, PN, serial, MTN...','VD: Sai số lượng so với biên bản giao nhận...':'E.g. Quantity differs from the handover record...','Vị trí / Vendor':'Location / Vendor','Xóa':'Delete','chứng từ':'documents','dòng vào phiếu.':'lines to the document.','tối đa':'max','ĐVT':'UNIT','Đã chọn':'Selected','Đã thêm':'Added','Đổi':'Change','Chọn mã BL':'Pick BL codes','Chọn linh kiện':'Pick components','Hàng đang tồn tại kho VTB (chưa có trong phiếu).':'Items in stock at VTB (not yet on this document).','Hàng đang nằm ở vendor (chưa có trong phiếu). Hàng của vendor trên phiếu xếp lên đầu.':'Items currently at vendors (not yet on this document). Items of this document\'s vendor are listed first.',
   'Mọi loại phiếu':'All document types','Phiếu nhập (MTN)':'Inbound (MTN)','Phiếu nhận từ vendor':'Vendor return','Phiếu lắp ráp':'Assembly','Người được sửa phiếu':'Authorized editors','In phiếu':'Print','Tải lại':'Reload','Chi tiết hàng':'Line items','Xem thay đổi & lưu':'Review changes & save','Hủy toàn bộ phiếu (LOG Lead / Quản trị)':'Cancel whole document (LOG Lead / Admin)','Lịch sử điều chỉnh':'Amendment history','Sửa phiếu':'Edit document','Xem phiếu':'View document','Đang hiệu lực':'Active','Đã điều chỉnh':'Amended','Đã hủy':'Cancelled','Thêm hàng mới':'Add new item','Thêm mã BL':'Add BL code','Thêm linh kiện':'Add component','Chưa có lần điều chỉnh nào.':'No amendments yet.','Xác nhận điều chỉnh':'Confirm amendment','Xác nhận hủy phiếu':'Confirm cancellation','Mục':'Item','Trường / Hàng':'Field / Line','Trước':'Before','Sau':'After','Người sửa':'Editor','Mã PIN':'PIN','Quản trị xác nhận':'Admin confirmation','Quản trị':'Admin','Người sửa phiếu':'Editor','Hoạt động':'Active','Đã khóa':'Locked','Thêm người':'Add person','Đổi PIN của tôi':'Change my PIN','PIN hiện tại':'Current PIN','PIN mới':'New PIN','Thiết lập quản trị':'Set up admin','Tên quản trị':'Admin name','Nhập lại PIN':'Re-enter PIN','Đầu phiếu':'Header','Xóa dòng':'Remove line','Hủy dòng':'Cancel line','Số phiếu / MTN':'Document / MTN no.','Ngày nhận':'Received date','Tàu':'Vessel','Giàn / Source asset':'Asset','Ghi chú phiếu':'Document note','Số phiếu xuất':'Outbound no.','Loại xuất':'Outbound type','Ngày xuất':'Issue date','Nơi nhận / Vendor':'Destination / Vendor','Chứng từ tham chiếu':'Reference doc','Người đề nghị':'Requested by','Gửi qua':'Sent via','Lý do xuất':'Justification','Người giao':'Delivered by','Chức danh người giao':'Deliverer title','Ngày giao':'Delivered date','Người nhận':'Received by','Chức danh người nhận':'Receiver title','Số phiếu nhận':'Return no.','Người nhận (PIC)':'Received by (PIC)','Số phiếu lắp ráp':'Assembly no.','MTN / PHIẾU NHẬP':'MTN / INBOUND DOC','CHỨNG TỪ GẦN NHẤT':'LATEST DOCUMENT','Tổng SL':'Total qty',
