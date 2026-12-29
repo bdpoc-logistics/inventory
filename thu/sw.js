@@ -1,6 +1,6 @@
-// Backload WMS DEV — service worker (tools/pwa-assets.js). Bản đóng gói 20261228013038.
+// Backload WMS DEV — service worker (tools/pwa-assets.js). Bản đóng gói 20261229012145.
 // Chỉ lưu khung (biểu tượng, trang "Không có kết nối"). Không lưu dữ liệu, không chạm tới API (khác tên miền).
-const CACHE = "bl-dev-20261228013038";
+const CACHE = "bl-dev-20261229012145";
 const SHELL = ['offline.html', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'manifest.webmanifest'];
 const SKIP = "";
 self.addEventListener('install', (e) => {
