@@ -13,7 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Backload THỬ">
-  <script>window.BL_PWA = {"env":"DEV","build":"20261229033352","name":"Backload THỬ"};</script>
+  <script>window.BL_PWA = {"env":"DEV","build":"20261230102601","name":"Backload THỬ"};</script>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -282,7 +282,7 @@
 <script>
   // Sinh khi mở trang (UI Code.gs): môi trường và địa chỉ API của môi trường này.
   var ENV_NAME = "DEV";
-  var ENV_VERSION = "6.12.2";
+  var ENV_VERSION = "6.12.3";
   var API_URL = "https://script.google.com/macros/s/AKfycbxVWsdxn94MS1hFhMWVNFxcxdrWbGXPkYgg4Y0cdGxCDbo5LQXKZxlpXVWTat1Oq9GN/exec";
 </script>
 <style>
@@ -877,7 +877,7 @@ function adminTempHtml_(username, tempPassword, note) {
       <button class="nav-link" data-bs-toggle="tab" data-bs-target="#amendmentTab" type="button" role="tab" title="Điều chỉnh"><i class="ti ti-adjustments"></i><span>Điều chỉnh</span></button>
       <button class="nav-link need-PIC_MANAGE" type="button" title="Danh bạ PIC" onclick="openPicDirectory_()"><i class="ti ti-address-book"></i><span>Danh bạ PIC</span></button>
     </nav>
-    <div class="side-foot"><small>Backload WMS 6.12.2</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
+    <div class="side-foot"><small>Backload WMS 6.12.3</small><button type="button" id="btnCollapseSidebar" title="Thu gọn menu"><i class="ti ti-layout-sidebar-left-collapse"></i></button></div>
   </aside>
   <div class="sidebar-backdrop" onclick="document.body.classList.remove('sidebar-open')"></div>
 
@@ -4090,7 +4090,7 @@ function shipLineFlags(l, all) {
   if (!shipBlank_(l.corQty) && !shipBlank_(l.binQty) && Number(l.binQty) < Number(l.corQty)) add('LOW', 'wa', 'Thiếu tồn: COR ' + l.corQty + ', tồn ' + l.binQty);
   if (!shipBlank_(l.corQty) && !shipBlank_(l.dtQty) && Number(l.dtQty) !== Number(l.corQty)) add('DIFF', 'wa', 'Khác COR (' + l.corQty + ')');
   if (/chopper|\bboat\b|\bnext\b|vessel|h[àa]i an/i.test(shipT_(l.packingNote))) add('VEHICLE', 'in', 'Xem lại phương tiện');
-  if (!shipT_(l.itemCode)) add('NO_CODE', 'in', 'Không có mã');
+  if (/^(N\s*\/?\s*A)?$/i.test(shipT_(l.itemCode))) add('NO_CODE', 'in', 'Không có mã');
   else if ((all || []).filter(function (x) { return shipT_(x.itemCode).toUpperCase() === shipT_(l.itemCode).toUpperCase(); }).length > 1) add('DUP', 'wa', 'Trùng mã');
   if (!shipT_(l.corNo)) add('NOT_COR', 'in', 'Ngoài COR');
   if (!shipT_(l.bin)) add('NO_BIN', 'no', 'Không có Bin');
@@ -4392,14 +4392,14 @@ function mailLinesFor(lines, others, rest) {
   var use = (lines || []).filter(function (l) {
     inFile[l.corLineId] = true;
     var o = by[l.corLineId];
-    if (o && mailT_(o.itemCode) !== mailT_(l.itemCode)) { notes.push('Dòng ' + (l.itemCode || l.corLineId) + ' thay cho ' + (o.itemCode || 'hàng không mã') + ' đang nằm ở phiếu ' + o.dtNo + '. Kiểm tra phiếu đó.'); ids.push(l.corLineId); o = null; }
+    if (o && mailT_(o.itemCode) !== mailT_(l.itemCode)) { notes.push('Dòng ' + (l.itemCode || l.corLineId) + ' thay cho ' + (o.itemCode || 'hàng N/A') + ' đang nằm ở phiếu ' + o.dtNo + '. Kiểm tra phiếu đó.'); ids.push(l.corLineId); o = null; }
     if (o) {
-      if (String(o.corQty) !== String(l.corQty)) ids.push(l.corLineId), notes.push((l.itemCode || 'Hàng không mã') + ' nằm ở phiếu ' + o.dtNo + ': COR đổi số lượng ' + (o.corQty === '' ? 'trống' : o.corQty) + ' → ' + (l.corQty === '' ? 'trống' : l.corQty) + '. Sửa ở phiếu đó.');
+      if (String(o.corQty) !== String(l.corQty)) ids.push(l.corLineId), notes.push((l.itemCode || 'Hàng N/A') + ' nằm ở phiếu ' + o.dtNo + ': COR đổi số lượng ' + (o.corQty === '' ? 'trống' : o.corQty) + ' → ' + (l.corQty === '' ? 'trống' : l.corQty) + '. Sửa ở phiếu đó.');
       return false;
     }
     return !only || only.indexOf(l.corLineId) >= 0;
   });
-  Object.keys(by).forEach(function (id) { if (!inFile[id] && !(by[id].corQty === 0 && by[id].dtQty === 0)) ids.push(id), notes.push((by[id].itemCode || 'Hàng không mã') + ' nằm ở phiếu ' + by[id].dtNo + ' nhưng không còn trong COR mới.'); });
+  Object.keys(by).forEach(function (id) { if (!inFile[id] && !(by[id].corQty === 0 && by[id].dtQty === 0)) ids.push(id), notes.push((by[id].itemCode || 'Hàng N/A') + ' nằm ở phiếu ' + by[id].dtNo + ' nhưng không còn trong COR mới.'); });
   return { use: use, notes: notes, ids: ids };
 }
 
@@ -4544,6 +4544,21 @@ function mailImpact(lines, snap, base, other) {
   return items;
 }
 
+/**
+ * 6.12.3: bản để so cộng dồn = bản LOG đã xem hoặc đã xử lý gần nhất; chưa ai xem bản nào thì là bản gốc.
+ * olds: [{ seen, status }] các bản trước, cũ trước. Trả vị trí, -1 nếu không có hoặc chính là bản liền trước (đã có CHANGES).
+ */
+function mailBaseAt(olds) {
+  for (var i = olds.length - 1; i > 0; i--) if (olds[i].seen || ['APPROVED', 'OUTSIDE'].indexOf(olds[i].status) >= 0) break;
+  return olds.length < 2 || i === olds.length - 1 ? -1 : i;
+}
+/** Lịch đang bật mà quá 30 phút chưa quét được (chỉ xét trong khung giờ quét). at: lần quét cuối; now: giờ hiện tại; hhmm: giờ Việt Nam. */
+var MAIL_STALE_MIN = 30;
+function mailStale(at, now, hhmm) {
+  var m = /^(\d{2}):(\d{2})/.exec(String(hhmm)), t = m ? Number(m[1]) * 60 + Number(m[2]) : -1; if (t < MAIL_HOURS.from * 60 + MAIL_STALE_MIN || t >= MAIL_HOURS.to * 60) return false;
+  return !at || Date.parse(now) - Date.parse(at) > MAIL_STALE_MIN * 6e4;
+}
+
 /** Ngày đi (hoặc ngày giàn cần) còn từ 0 đến 2 ngày. */
 function mailSoon(date, today) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return false; var d = (Date.parse(date) - Date.parse(today)) / 864e5; return d >= 0 && d <= MAIL_SOON_DAYS; }
 
@@ -4551,13 +4566,13 @@ function mailEsc_(v) { return String(v === null || v === undefined ? '' : v).rep
 /** Email báo gấp cho LOG. x: { docNo, received, rev, why, ch, dts:[{ dtNo, statusLabel, locked, items }], url } */
 function mailUrgentMail(x) {
   var col = { HEAD: '#1D4477', CHG: '#B45309', ADD: '#15803D', DEL: '#B91C1C' };
-  var list = function (a, more) { return '<ul style="padding-left:18px;margin:6px 0">' + a.map(function (i) { return '<li style="margin:3px 0"><b style="color:' + col[i.k] + '">' + MAIL_CH_LABEL[i.k] + '</b> ' + (i.k === 'HEAD' ? '' : '<b>' + mailEsc_(i.c || 'Không mã') + '</b> ' + mailEsc_(i.d) + ': ') + mailEsc_(i.t) + '</li>'; }).join('') + (more ? '<li>và ' + more + ' mục khác</li>' : '') + '</ul>'; };
+  var list = function (a, more) { return '<ul style="padding-left:18px;margin:6px 0">' + a.map(function (i) { return '<li style="margin:3px 0"><b style="color:' + col[i.k] + '">' + MAIL_CH_LABEL[i.k] + '</b> ' + (i.k === 'HEAD' ? '' : '<b>' + mailEsc_(i.c || 'N/A') + '</b> ' + mailEsc_(i.d) + ': ') + mailEsc_(i.t) + '</li>'; }).join('') + (more ? '<li>và ' + more + ' mục khác</li>' : '') + '</ul>'; };
   var dts = x.dts || [], ch = x.ch || {};
   return { subject: 'Giàn sửa ' + x.docNo + ': ' + mailChShort(ch) + (dts.length ? ' (phiếu ' + dts.map(function (d) { return d.dtNo; }).join(', ') + ')' : ''),
     html: '<div style="font-family:Arial,Helvetica,sans-serif;color:#0F172A;font-size:14px"><p><b>' + mailEsc_(x.docNo) + '</b> Rev ' + x.rev + ', nhận ' + mailEsc_(x.received) + '. ' + mailEsc_(x.why) + '</p>' +
       dts.map(function (d) { return '<p style="margin:10px 0 0"><b>Phiếu ' + mailEsc_(d.dtNo) + '</b> (' + mailEsc_(d.statusLabel) + ')' + (d.locked ? ': LOG Lead cần mở khóa trước khi sửa' : '') + '</p>' + (d.items.length ? list(d.items, 0) : '<p style="margin:4px 0">Không đổi dòng nào của phiếu này.</p>'); }).join('') +
       '<p style="margin:10px 0 0"><b>So với bản giàn gửi trước</b></p>' + (ch.err ? '<p>' + mailEsc_(ch.err) + '</p>' : list(ch.items || [], ch.more)) +
-      '<p>Số trên phiếu chưa đổi. Mở Backload WMS, mục <b>Hộp thư</b>, để duyệt.</p><p style="color:#64748B;font-size:12px">Thư tự động từ Backload WMS.</p></div>' };
+      '<p>' + (dts.length ? 'Số trên phiếu chưa đổi. ' : '') + 'Mở Backload WMS, mục <b>Hộp thư</b>, để ' + (/^MTN/i.test(x.docNo) ? 'xem' : 'duyệt') + '.</p><p style="color:#64748B;font-size:12px">Thư tự động từ Backload WMS.</p></div>' };
 }
 
 /* ---------- 6.12.2: dãy số, số thiếu, manifest ---------- */
@@ -4661,7 +4676,7 @@ function mailInHours(hhmm) { var m = /^(\d{2}):(\d{2})/.exec(String(hhmm)); if (
 
 if (typeof module !== 'undefined') module.exports = { MAIL_STATUS: MAIL_STATUS, mailAppCode: mailAppCode, mailTab: mailTab, mailParseName: mailParseName, mailExt: mailExt, mailClassify: mailClassify, mailPickSheet: mailPickSheet,
   mailTrip: mailTrip, mailLineDest: mailLineDest, mailLinesFor: mailLinesFor, mailSendersCheck: mailSendersCheck, mailRoutesMerge: mailRoutesMerge, mailRequestsKeep: mailRequestsKeep, mailBackfill: mailBackfill, mailInHours: mailInHours,
-  mailSnap: mailSnap, mailDiff: mailDiff, mailChShort: mailChShort, mailImpact: mailImpact, mailSoon: mailSoon, mailUrgentMail: mailUrgentMail,
+  mailSnap: mailSnap, mailDiff: mailDiff, mailChShort: mailChShort, mailImpact: mailImpact, mailSoon: mailSoon, mailBaseAt: mailBaseAt, mailStale: mailStale, mailUrgentMail: mailUrgentMail,
   mailSeq: mailSeq, mailNoOfName: mailNoOfName, mailGroups: mailGroups, mailMtnMove: mailMtnMove, mailIcmParse: mailIcmParse, mailIcmCheck: mailIcmCheck };
 
 </script>
@@ -10088,7 +10103,7 @@ function shipApplyDiff_(i, ok) {
 }
 function shipDiffHtml_() {
   return (SHIP.diff || []).map(function (x, i) {
-    var row = function (k, cls, tag, l, extra) { return '<label><input type="checkbox" class="form-check-input me-2" id="shd_' + i + '_' + k + '" checked><span class="sh-t ' + cls + '">' + tag + '</span> <b>' + shE_(l.itemCode || 'Không mã') + '</b> ' + shE_(l.description.slice(0, 80)) + (extra ? ' <b>' + shE_(extra) + '</b>' : '') + '</label>'; };
+    var row = function (k, cls, tag, l, extra) { return '<label><input type="checkbox" class="form-check-input me-2" id="shd_' + i + '_' + k + '" checked><span class="sh-t ' + cls + '">' + tag + '</span> <b>' + shE_(l.itemCode || 'N/A') + '</b> ' + shE_(l.description.slice(0, 80)) + (extra ? ' <b>' + shE_(extra) + '</b>' : '') + '</label>'; };
     return '<div class="app-card p-3 mb-3 sh-diff"><h6>' + shE_(x.entry.corNo) + ' sửa đổi: chọn thay đổi muốn áp dụng</h6>' +
       x.df.added.map(function (l, k) { return row('a' + k, 'sh-ok', 'Thêm', l, (l.corQty === '' ? '' : l.corQty) + ' ' + l.unit); }).join('') +
       x.df.changed.map(function (g, k) { return row('c' + k, 'sh-wa', 'Đổi', g.cur, g.fields.join(', ')); }).join('') +
@@ -10179,8 +10194,8 @@ function shipLinesHtml_(edAll) {
     rows.push('<tr class="' + (fl.some(function (x) { return x.level === 'er'; }) ? 'bad' : '') + '"><td data-l="STT">' + (x ? 'X' + (l.lineNo - 1000) : i + 1) + '</td>' + SHIP_COLS.map(function (c) {
       var f = c[0], ro = !ed || f === 'corQty' || f === 'binQty', v = l[f];
       var cls = c[2] + (f === 'dtQty' && ro ? ' sh-num' : '');
-      var text = ['itemCode', 'unit', 'dtQty'].indexOf(f) >= 0 ? '<b>' + shE_(v) + '</b>' : shE_(v);
-      return '<td class="' + cls + '" data-l="' + c[1] + '">' + (ro ? text : '<input class="form-control f-' + f + '" aria-label="' + c[1] + ' dòng ' + (i + 1) + '"' + (f === 'dtQty' ? ' inputmode="decimal"' : '') + ' value="' + shE_(v) + '" onchange="shipSetLine_(' + i + ',\'' + f + '\',this)">') + (f === 'description' ? '<div id="shf_' + i + '">' + shipFlagsHtml_(fl) + '</div>' : '') + '</td>' + (f === 'description' && packed ? '<td class="w2 sh-pk" data-l="Kho đóng">' + shipPackCell_(l) + '</td>' : '');
+      var text = ['itemCode', 'unit', 'dtQty'].indexOf(f) >= 0 ? '<b>' + shE_(v || (f === 'itemCode' ? 'N/A' : v)) + '</b>' : shE_(v);
+      return '<td class="' + cls + '" data-l="' + c[1] + '">' + (ro ? text : '<input class="form-control f-' + f + '" aria-label="' + c[1] + ' dòng ' + (i + 1) + '"' + (f === 'dtQty' ? ' inputmode="decimal"' : f === 'itemCode' ? ' placeholder="N/A"' : '') + ' value="' + shE_(v) + '" onchange="shipSetLine_(' + i + ',\'' + f + '\',this)">') + (f === 'description' ? '<div id="shf_' + i + '">' + shipFlagsHtml_(fl) + '</div>' : '') + '</td>' + (f === 'description' && packed ? '<td class="w2 sh-pk" data-l="Kho đóng">' + shipPackCell_(l) + '</td>' : '');
     }).join('') +
       (!edAll ? '' : !ed || l.packQty !== undefined && l.packQty !== '' ? '<td></td>' : '<td class="w2"><button class="btn btn-sm btn-outline-danger" aria-label="Bỏ dòng ' + (i + 1) + '" title="Bỏ dòng" onclick="shipDelLine_(' + i + ')"><i class="ti ti-trash"></i></button></td>') + '</tr>');
   });
@@ -10234,7 +10249,7 @@ function shipCall_(action, data, msg) {
   SHIP.busy = true; showLoading(true);
   return apiCall(action, data).then(function (d) {
     SHIP.busy = false; showLoading(false); SHIP.list = null;
-    if (data.mailId) { if (data.mailRest.length) showToast('Còn ' + data.mailRest.length + ' dòng chưa xử lý ở Hộp thư.', 'warning'); mailLoad_(); }
+    if (data.mailId) { if (SHIP.mailNext && SHIP.mailNext.id === data.mailId) SHIP.mailNext.ready = true; else if (data.mailRest.length) showToast('Còn ' + data.mailRest.length + ' dòng chưa xử lý ở Hộp thư.', 'warning'); mailLoad_(); }
     var f = SHIP.filter; shipShow_(d); if (action === 'ship.save') { SHIP.filter = f; shipRender_(); }
     if (msg) showToast(msg, 'success'); return d;
   });
@@ -10248,13 +10263,13 @@ function shipSaveData_() {
   return p;
 }
 function shipPayload_(p) { var h = Object.assign({}, p.header); delete h.lines; delete h.photos; delete h.progress; return Object.assign({}, p, { header: h }); }
-function shipSave_() { var p = shipSaveData_(); if (p) shipCall_('ship.save', shipPayload_(p), 'Đã lưu phiếu.').catch(shErr_); }
+function shipSave_() { var p = shipSaveData_(); if (p) shipCall_('ship.save', shipPayload_(p), 'Đã lưu phiếu.').then(function (d) { mailNext_(d, true); }).catch(shErr_); }
 function shipStart_() {
   var c = SHIP.cur, p = shipSaveData_(); if (!p) return;
   var why = shipProblem(c, c.lines, true); if (why) { showToast(why, 'warning'); return; }
   var n = shipLookCount_();
   if (!confirm('Chuyển phiếu ' + c.dtNo + ' (' + c.lines.length + ' dòng) cho kho đóng?' + (n ? '\nCòn ' + n + ' dòng có dấu cần xem.' : ''))) return;
-  (SHIP.dirty || !c.dtId ? shipCall_('ship.save', shipPayload_(p)) : Promise.resolve(c)).then(function (d) { return shipCall_('ship.start', { dtId: d.dtId, rev: d.rev }, 'Đã chuyển kho đóng.'); }).catch(shErr_);
+  (SHIP.dirty || !c.dtId ? shipCall_('ship.save', shipPayload_(p)) : Promise.resolve(c)).then(function (d) { return shipCall_('ship.start', { dtId: d.dtId, rev: d.rev }, 'Đã chuyển ' + d.dtNo + ' cho kho đóng.'); }).then(function (d) { mailNext_(d, false); }).catch(shErr_);
 }
 function shipSetMtn_() { shipCall_('ship.setMtn', { dtId: SHIP.cur.dtId, mtnNo: document.getElementById('sh_mtnNo').value.trim() }, 'Đã lưu số MTN.').catch(shErr_); }
 function shipCancelDt_() {
@@ -10306,7 +10321,7 @@ function shipTodoHtml_() {
   var head = '<b>Đã đóng ' + p.done + '/' + p.total + ' dòng</b>';
   if (c.status !== 'PACKING') return '<div class="app-card p-3 mb-3">' + head + '<div class="small text-muted">Khóa bởi ' + shE_(c.lockedBy) + ' · ' + offDate_(c.lockedAt) + (c.deliveredBy ? ' · Giao: ' + shE_(c.deliveredBy) + ' · ' + offDate_(c.deliveredAt) : '') + '</div>' + pk + sg + '</div>';
   var wait = c.lines.filter(shipNeedsDecision), nop = c.lines.filter(function (l) { return !shipNeedsDecision(l) && shipNoPhoto(l, pc); }), bad = shipLockProblems(c.lines, pc);
-  var it = function (l, body) { return '<div class="it"><div><b>' + shE_(l.itemCode || 'Không mã') + '</b> ' + shE_(l.description.slice(0, 90)) + '</div>' + body + '</div>'; };
+  var it = function (l, body) { return '<div class="it"><div><b>' + shE_(l.itemCode || 'N/A') + '</b> ' + shE_(l.description.slice(0, 90)) + '</div>' + body + '</div>'; };
   var rowW = function (l) {
     var x = l.source === 'EXTRA', acts = shipDecisionsFor(l).map(function (k, i) { return '<button class="btn btn-sm ' + (i ? 'btn-outline-secondary' : 'btn-primary') + '" onclick="shipDecide_(\'' + shE_(l.lineId) + '\',\'' + k + '\')">' + (x && k === 'ACCEPT' ? 'Nhận vào DT' : SHIP_DEC_BTN[k]) + '</button>'; }).join(' ');
     return it(l, '<div class="small">' + (x ? 'Kho thêm <b>' + l.packQty + ' ' + shE_(l.unit) + '</b>' : 'Phiếu <b>' + l.dtQty + '</b>, kho đóng <b>' + l.packQty + ' ' + shE_(l.unit) + '</b>') + (l.issue ? ' · ' + SHIP_ISSUES[l.issue] : '') + (l.packNote ? ' · ' + shE_(l.packNote) : '') + ' · ' + shE_(l.packedBy) + '</div>' + shPhBox_(l.lineId) + (ed ? '<div class="d-flex flex-wrap gap-2 mt-1">' + acts + '</div>' : ''));
@@ -10644,7 +10659,7 @@ function pkTag_(l) {
 function pkRowHtml_(l) {
   l.photoN = pkPhotos_(l.lineId, 'ITEM').length + pkPending_(l.lineId, 'ITEM').length;
   var s = shipLineStatus(l), cls = s === 'OK' ? 'ok' : (['MISSING', 'ISSUE', 'REJECTED'].indexOf(s) >= 0 ? 'er' : (s === 'DIFF' || s === 'EXTRA' ? 'wa' : ''));
-  return '<button type="button" class="pk-row ' + cls + '" onclick="pkGo_(\'' + offE_(l.lineId) + '\')"><span class="d"><b>' + offE_(l.itemCode || 'Không mã') + '</b> <span class="text-muted small">' + (l.bin ? 'Bin ' + offE_(l.bin) : '') + '</span><span class="m">' + offE_(l.description) + '</span>' + pkTag_(l) + '</span>' +
+  return '<button type="button" class="pk-row ' + cls + '" onclick="pkGo_(\'' + offE_(l.lineId) + '\')"><span class="d"><b>' + offE_(l.itemCode || 'N/A') + '</b> <span class="text-muted small">' + (l.bin ? 'Bin ' + offE_(l.bin) : '') + '</span><span class="m">' + offE_(l.description) + '</span>' + pkTag_(l) + '</span>' +
     '<span class="q">' + (l.source === 'EXTRA' ? offE_(l.packQty) : (l.packQty === '' ? offE_(l.dtQty) : offE_(l.packQty) + '/' + offE_(l.dtQty))) + ' ' + offE_(l.unit) + '<small>' + (l.photoN ? '<i class="ti ti-camera"></i> ' + l.photoN : '') + '</small></span></button>';
 }
 function pkProg_() {
@@ -10721,7 +10736,7 @@ function pkCardHtml_(l) {
   var all = PK.dt.lines.filter(function (x) { return shipLineStatus(x) !== 'NONE'; }).sort(pkSort_), i = all.map(function (x) { return x.lineId; }).indexOf(l.lineId);
   var kv = [['Bin', l.bin], ['PN/SN', l.pnSn], ['Packing note', l.packingNote], ['Remark', l.remark]].filter(function (x) { return x[1]; }).map(function (x) { return '<div class="small"><span class="text-muted">' + x[0] + ':</span> ' + offE_(x[1]) + '</div>'; }).join('');
   var mineX = l.source === 'EXTRA' && pkCan_() && !l.decision && (l.packedBy === pkMe_() || authHas('SHIP_EDIT') || !l.packedAt);
-  return '<div class="off-card" id="pkSwipe"><div class="d-flex justify-content-between align-items-start"><span class="pk-code">' + offE_(l.itemCode || 'Không mã') + '</span><span class="pk-need">' + (l.source === 'EXTRA' ? offE_(l.packQty) : offE_(l.dtQty)) + ' ' + u + '</span></div>' +
+  return '<div class="off-card" id="pkSwipe"><div class="d-flex justify-content-between align-items-start"><span class="pk-code">' + offE_(l.itemCode || 'N/A') + '</span><span class="pk-need">' + (l.source === 'EXTRA' ? offE_(l.packQty) : offE_(l.dtQty)) + ' ' + u + '</span></div>' +
     '<div class="my-1">' + offE_(l.description) + '</div>' + kv + '<div id="pkInfo" class="mt-1">' + pkInfoHtml_(l) + '</div>' +
     (ro ? (l.source === 'EXTRA' ? '<div class="small mt-1"><span class="text-muted">Lý do thêm:</span> ' + offE_(l.packNote) + '</div>' : '')
       : '<label class="form-label small mt-2 mb-1" for="pkQty">Số thực đóng *</label><div class="d-flex gap-2"><input class="form-control pk-in" id="pkQty" inputmode="decimal" autocomplete="off" value="' + offE_(d.qty) + '" oninput="pkEdit_(\'qty\',this.value)"><button type="button" class="btn btn-outline-success text-nowrap" onclick="pkFull_()">Đủ <b>' + offE_(l.dtQty) + ' ' + u + '</b></button></div>' +
@@ -10878,9 +10893,10 @@ function mlCh_(items, more, go) {
   var cls = { HEAD: 'sh-in', CHG: 'sh-wa', ADD: 'sh-ok', DEL: 'sh-er' };
   return '<ul class="ml-ch">' + (items || []).map(function (x) {
     var on = go ? go(x) : '';
-    return '<li' + (on ? ' role="button" tabindex="0" onclick="' + on + '"' : '') + '><span class="sh-t ' + cls[x.k] + '">' + MAIL_CH_LABEL[x.k] + '</span>' + (x.k === 'HEAD' ? '' : '<b>' + shE_(x.c || 'Không mã') + '</b> <span class="text-muted">' + shE_(x.d) + '</span>: ') + '<b>' + shE_(x.t) + '</b></li>';
+    return '<li' + (on ? ' role="button" tabindex="0" onclick="' + on + '"' : '') + '><span class="sh-t ' + cls[x.k] + '">' + MAIL_CH_LABEL[x.k] + '</span>' + (x.k === 'HEAD' ? '' : '<b>' + shE_(x.c || 'N/A') + '</b> <span class="text-muted">' + shE_(x.d) + '</span>: ') + '<b>' + shE_(x.t) + '</b></li>';
   }).join('') + (more ? '<li class="text-muted">và ' + more + ' mục khác</li>' : '') + '</ul>';
 }
+function mlRevName_(n) { return n ? 'Rev ' + n : 'Bản gốc'; }
 function mlRev_(x) { return x.revWait ? '<span class="sh-t sh-no" title="Bấm Quét ngay để app so các bản">Nhiều bản, chưa so</span>' : x.rev ? '<span class="sh-t sh-wa">Rev ' + x.rev + '</span>' : '<span class="small text-muted">Bản gốc</span>'; }
 /** Số việc trên thanh bên trái: COR chờ duyệt và file cần xem. */
 function mailBadge_(n) { var el = document.querySelector('#navMail .ml-cnt'); if (!el) return; el.textContent = n > 99 ? '99+' : n; el.classList.toggle('d-none', !n); }
@@ -10904,15 +10920,22 @@ function mlSum_(x) {
 }
 function mlLast_(r) {
   var l = r.last, t = l ? (l.error ? '<span class="text-danger">Lần quét ' + mlWhen_(l.at) + ' bị lỗi: ' + shE_(l.error) + '</span>' : 'Quét lần cuối ' + mlWhen_(l.at)) : 'Chưa quét lần nào';
-  return t + '. ' + (r.trigger ? 'Tự quét ' + r.every + ' phút một lần, 0' + r.hours.from + ':00–' + r.hours.to + ':00.' : 'Chưa bật quét tự động' + (r.canManage ? ' (Quản trị hệ thống → Hộp thư email).' : ', báo Quản trị.'));
+  return t + '. ' + (r.trigger ? 'Tự quét ' + r.every + ' phút một lần, 0' + r.hours.from + ':00–' + r.hours.to + ':00.' : '');
 }
 /* 6.12.2: tab COR, MTN chia theo dãy số; hai tab còn lại là danh sách thường. */
 var MAIL_UI_TABS = { cor: 'COR · ra giàn', mtn: 'MTN · về bờ', review: 'Cần xem', skipped: 'Đã bỏ qua' };
+/** Khung đỏ khi hộp thư không tự cập nhật (6.12.3). */
+function mlScanAlert_(r) {
+  if (r.trigger === undefined || (r.trigger && !r.stale)) return '';
+  return '<div class="ml-alert mt-0 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><b>' + (r.trigger ? 'Quá 30 phút chưa quét được email.' : 'Chưa bật quét tự động.') + '</b> ' + (r.trigger ? (r.last && r.last.error ? 'Lỗi: ' + shE_(r.last.error) : 'Bấm Quét ngay để thử lại.') : 'COR, MTN mới và bản sửa chỉ hiện khi có người bấm Quét ngay.' + (r.canManage ? '' : ' Báo Quản trị bật.')) + '</div>' +
+    (!r.trigger && r.canManage ? (r.noSender ? '<button class="btn btn-danger" onclick="mailAdminOpen_()">Khai người gửi</button>' : '<button class="btn btn-danger" onclick="mailTurnOn_()">Bật quét</button>') : '') + '</div>';
+}
+function mailTurnOn_() { mlCall_('mail.setTrigger', { on: true }).then(function () { showToast('Đã bật quét. Email mới vào app chậm nhất khoảng 20 phút.', 'success'); mailScan_(); }).catch(mlErr_); }
 function mailRenderList_() {
   var r = MAIL.data, n = r.counts, g = r.gapN || {}, board = MAIL.tab === 'cor' || MAIL.tab === 'mtn', wait = board ? !r.groups : !r.items;
   var old = MAIL.tab === 'cor' && r.groups ? mlOutside_() : [], on = old.filter(function (x) { return x.past; }).length;
   mlRoot_().innerHTML = '<div class="app-card p-3"><div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3"><div><h5 class="mb-1">Hộp thư COR / MTN</h5><div class="small text-muted">' + mlLast_(r) + '</div></div>' +
-    '<div class="d-flex flex-wrap gap-2">' + (r.canManage ? '<button class="btn btn-outline-secondary" onclick="mailAdminOpen_()">Người gửi, email cũ</button>' : '') + '<button class="btn btn-primary" onclick="mailScan_()"><i class="ti ti-refresh"></i> Quét ngay</button></div></div>' +
+    '<div class="d-flex flex-wrap gap-2">' + (r.canManage ? '<button class="btn btn-outline-secondary" onclick="mailAdminOpen_()">Người gửi, email cũ</button>' : '') + '<button class="btn btn-primary" onclick="mailScan_()"><i class="ti ti-refresh"></i> Quét ngay</button></div></div>' + mlScanAlert_(r) +
     '<div class="ml-tabs">' + Object.keys(MAIL_UI_TABS).map(function (k) { return '<button class="' + (k === MAIL.tab ? 'on' : '') + '" onclick="mailTab_(\'' + k + '\')">' + MAIL_UI_TABS[k] + ' ' + (n[k] === undefined ? '' : n[k]) + (g[k] ? ' <span class="ml-miss">thiếu ' + g[k] + '</span>' : '') + '</button>'; }).join('') + '</div>' +
     (wait ? '<div class="text-muted py-3">Đang tải…</div>' : board ? mlFilter_(old.length, on) + mlBoard_(r) : mlPlain_(r)) + '</div>';
 }
@@ -10956,7 +10979,7 @@ function mlBoard_(r) {
 }
 function mlVehCell_(v, name, date) { return (v ? '<i class="ti ' + (v === 'CHOPPER' ? 'ti-helicopter' : 'ti-ship') + '"></i> ' + (v === 'CHOPPER' ? 'Chopper' : 'Vessel') + (name ? ' ' + shE_(name) : '') : '<span class="text-muted">Chưa rõ phương tiện</span>') + (date ? '<div class="small text-muted">' + shDate_(date) + '</div>' : ''); }
 function mlNoCell_(x) { return '<td class="f"><b>' + shE_(x.docNo) + '</b> <span class="text-nowrap">' + mlRev_(x) + '</span>' + (x.orig ? '<div class="small text-muted">Giàn ghi ' + shE_(x.orig) + '</div>' : '') + '<div class="small text-muted">Nhận ' + mlWhen_(x.received) + '</div></td>'; }
-function mlBody_(x) { return '<td>' + (x.sum.lines || 0) + ' dòng' + (x.ch ? (x.ch.items && x.ch.items.length && x.status === 'PENDING' && !x.seenAt ? mlCh_(x.ch.items, x.ch.more) : '<div class="small">' + shE_(x.chText) + '</div>') : '') + ' ' + mlHistBtn_(x) + '</td>'; }
+function mlBody_(x) { return '<td>' + (x.sum.lines || 0) + ' dòng' + (x.ch ? '<div class="small">' + (x.status === 'PENDING' && !x.seenAt ? '<b>' + shE_(x.chText) + '</b>' : shE_(x.chText)) + (x.rev ? ' <span class="text-muted">so với ' + mlRevName_(x.chFrom) + '</span>' : '') + '</div>' : '') + ' ' + mlHistBtn_(x) + '</td>'; }
 function mlCorRow_(x) {
   var id = shE_(x.id), ds = x.dts, act = '', st = '';
   var seen = {}, veh = ds.length ? ds.map(function (d) { return mlVehCell_(d.vehicleType, d.vehicleName, d.shipDate); }).filter(function (h) { if (seen[h]) return false; return (seen[h] = true); }).join('') : mlVehCell_(x.move.vehicle, '', x.move.date);
@@ -11039,7 +11062,7 @@ function mailHist_(id) {
 /* ---------------- Duyệt COR ---------------- */
 function mailOpen_(id) {
   mlCall_('mail.get', { id: id }).then(function (m) {
-    MAIL.cur = m; m.split = {};
+    MAIL.cur = m; m.split = {}; if (!m.seenAt) apiCall('mail.seen', { id: m.id }).catch(function (e) { console.warn('mail.seen: ' + (e && e.message)); });
     // COR đã tách nhiều phiếu: chọn phiếu mà nếu đưa vào đó thì ít khác biệt nằm ở phiếu khác nhất
     var has = m.dts.filter(function (t) { return t.has && (t.status === 'DRAFT' || t.status === 'PACKING'); }).sort(function (a, b) { return mlUseOf_(m, a.dtId).notes.length - mlUseOf_(m, b.dtId).notes.length; })[0], d1 = m.trip.date || m.header.requiredDate || '';
     if (m.restIds.length) has = m.dts.filter(function (t) { return (t.status === 'DRAFT' || t.status === 'PACKING') && m.inDts.some(function (x) { return x.dtId === t.dtId && m.restIds.indexOf(x.corLineId) >= 0; }); })[0]; // phần còn lại nằm ở phiếu nào thì mở phiếu đó
@@ -11056,6 +11079,14 @@ function mlUseOf_(m, dtId) {
 function mlUse_() { return mlUseOf_(MAIL.cur, MAIL.cur.to); }
 function mlDest_(lines) { var a = lines.map(function (l) { return mailLineDest(l.packingNote); }); return a.length && a[0] && a.every(function (x) { return x === a[0]; }) ? a[0] : MAIL.cur.destination; }
 function mailSet_(f, v) { MAIL.cur.f[f] = v; if (f === 'shipDate') mailRenderCor_(); }
+/** Giàn mà phiếu đang lập sẽ đi. */
+function mlMain_() {
+  var m = MAIL.cur, t = m.to ? m.dts.filter(function (x) { return x.dtId === m.to; })[0] : null;
+  return shipAsset(t ? t.destination : m.f.destination || mlDest_(mlUse_().use.filter(function (l) { return m.split[l.corLineId] !== true; })));
+}
+/** Dòng ghi nơi đến khác với phiếu: LOG phải chọn đi chung hay tách. */
+function mlAway_(main) { return mlUse_().use.filter(function (l) { var d = mailLineDest(l.packingNote); return d && (d !== main || MAIL.cur.split[l.corLineId] === true); }); }
+function mailSplitAll_(dest, on) { mlAway_(mlMain_()).forEach(function (l) { if (mailLineDest(l.packingNote) === dest) MAIL.cur.split[l.corLineId] = on; }); mailRenderCor_(); }
 function mailTo_(v) { MAIL.cur.to = v; MAIL.cur.split = {}; mailRenderCor_(); }
 function mailSplit_(id, on) { MAIL.cur.split[id] = on; mailRenderCor_(); }
 function mailBack_() { MAIL.cur = null; mailRenderList_(); mailLoad_(); }
@@ -11064,37 +11095,42 @@ function mailRenderCor_() {
   m.dts.forEach(function (t) { if (t.has && t.dtId !== m.to) notes.unshift(m.docNo + ' đã có trong phiếu ' + t.dtNo + ' (' + t.statusLabel + '). Các dòng ở phiếu đó không đưa vào lần nữa.' + (t.status === 'LOCKED' ? ' Muốn sửa phiếu đó, LOG Lead mở khóa trước.' : '')); });
   var rows = all.map(function (l) { var fl = shipLineFlags(l, all), dest = mailLineDest(l.packingNote); return { l: l, fl: fl, dest: dest, look: !!dest || shipNeedsLook(fl) }; }).sort(function (a, b) { return b.look - a.look; });
   var inp = function (k, label, type) { return '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="ml_' + k + '">' + label + '</label><input class="form-control" id="ml_' + k + '" type="' + (type || 'text') + '" value="' + shE_(k === 'destination' ? f[k] || mlDest_(all.filter(function (l) { return !m.split[l.corLineId]; })) : f[k]) + '" onchange="mailSet_(\'' + k + '\',this.value.trim())"></div>'; };
+  var main = mlMain_(), away = {}, byDest = {}; mlAway_(main).forEach(function (l) { away[l.corLineId] = true; var d = mailLineDest(l.packingNote); (byDest[d] = byDest[d] || []).push(l); });
   var nSplit = all.filter(function (l) { return m.split[l.corLineId]; }).length;
   mlRoot_().innerHTML = '<div class="app-card p-3 mb-3"><button class="btn btn-sm btn-link px-0" onclick="mailBack_()"><i class="ti ti-arrow-left"></i> Hộp thư</button><h5 class="mb-1">Duyệt ' + shE_(m.docNo) + ' ' + mlRev_(m) + '</h5>' +
     '<div class="small text-muted mb-3" style="overflow-wrap:anywhere">' + shE_(m.file) + ' · nhận ' + mlWhen_(m.received) + ' · ' + shE_(m.sender) + '</div>' +
-    (m.ch ? '<div class="ml-note mt-0 mb-3"><b>Giàn đổi so với bản trước</b> <button class="btn btn-sm btn-link py-0" onclick="mailHist_(\'' + shE_(m.id) + '\')">Lịch sử sửa</button>' + (m.ch.items && m.ch.items.length ? mlCh_(m.ch.items, m.ch.more) : '<div>' + shE_(mailChShort(m.ch)) + '</div>') + '</div>' : '') +
+    (m.ch ? '<div class="ml-note mt-0 mb-3"><b>Giàn đổi so với ' + (m.since ? mlRevName_(m.since.from) + ', bản LOG xem gần nhất' : m.rev > 1 ? mlRevName_(m.rev - 1) : 'bản trước') + '</b> <button class="btn btn-sm btn-link py-0" onclick="mailHist_(\'' + shE_(m.id) + '\')">Lịch sử sửa</button>' + (function (c) { return c.items && c.items.length ? mlCh_(c.items, c.more) : '<div>' + shE_(mailChShort(c)) + '</div>'; })(m.since || m.ch) + '</div>' : '') +
     '<div class="row g-2"><div class="col-12 col-lg-6"><label class="form-label small mb-1" for="ml_to">Đưa vào</label><select class="form-select" id="ml_to" onchange="mailTo_(this.value)"><option value="">Lập DT mới</option>' +
       m.dts.filter(function (t) { return t.status === 'DRAFT' || t.status === 'PACKING'; }).map(function (t) { return '<option value="' + shE_(t.dtId) + '"' + (t.dtId === m.to ? ' selected' : '') + '>' + shE_([t.dtNo, shVehicle_(t), shDate_(t.shipDate), t.statusLabel].filter(Boolean).join(' · ')) + '</option>'; }).join('') + '</select></div>' +
       (m.to ? '' : '<div class="col-6 col-lg-3"><label class="form-label small mb-1" for="ml_vehicleType">Phương tiện</label><select class="form-select" id="ml_vehicleType" onchange="mailSet_(\'vehicleType\',this.value)">' + Object.keys(SHIP_VEHICLES).map(function (k) { return '<option value="' + k + '"' + (f.vehicleType === k ? ' selected' : '') + '>' + SHIP_VEHICLES[k] + '</option>'; }).join('') + '</select></div>' +
         inp('vehicleName', 'Tên tàu hoặc số chuyến') + inp('shipDate', 'Ngày đi', 'date') + inp('destination', 'Điểm đến')) + '</div>' +
     (!m.to && m.trip.date && req && m.trip.date !== req ? '<div class="ml-note"><b>Xem ngày đi.</b> Tên file ghi ' + shDate_(m.trip.date) + ', ngày giàn cần trong COR là ' + shDate_(req) + '. <span class="ml-pick d-inline-flex gap-2 mt-1">' + [m.trip.date, req].map(function (x) { return '<button class="btn btn-sm btn-outline-secondary' + (f.shipDate === x ? ' on' : '') + '" onclick="mailSet_(\'shipDate\',\'' + x + '\')">' + shDate_(x) + '</button>'; }).join('') + '</span></div>' : '') +
     notes.map(function (t) { return '<div class="ml-note">' + shE_(t) + '</div>'; }).join('') + '</div>' +
-    '<div class="app-card p-3">' + (rows.length ? '<table class="table ml-lines"><thead><tr><th>IC</th><th>Mô tả</th><th>ĐVT</th><th class="sh-num">COR</th><th class="sh-num">Tồn (COR)</th><th class="sh-num">SL gửi</th><th>Bin</th><th>App báo</th></tr></thead><tbody>' +
+    '<div class="app-card p-3">' + Object.keys(byDest).map(function (d) {
+      var a = byDest[d], n = a.filter(function (l) { return m.split[l.corLineId] === undefined; }).length, on = function (v) { return a.every(function (l) { return m.split[l.corLineId] === v; }) ? ' on' : ''; };
+      return '<div class="ml-note mt-0 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2' + (n ? '' : ' ok') + '" id="mlAway_' + d + '"><div><b>' + a.length + ' dòng ghi đi ' + d + '.</b> ' + (n ? 'Chọn cách gửi trước khi duyệt' + (n < a.length ? ', còn ' + n + ' dòng' : '') + '.' : 'Đã chọn xong.') + '</div><span class="ml-pick d-inline-flex gap-2"><button class="btn btn-sm btn-outline-secondary' + on(true) + '" onclick="mailSplitAll_(\'' + d + '\',true)">Tách hết sang ' + d + '</button><button class="btn btn-sm btn-outline-secondary' + on(false) + '" onclick="mailSplitAll_(\'' + d + '\',false)">Đi chung ' + (main || 'phiếu này') + '</button></span></div>';
+    }).join('') + (rows.length ? '<table class="table ml-lines"><thead><tr><th>IC</th><th>Mô tả</th><th>ĐVT</th><th class="sh-num">COR</th><th class="sh-num">Tồn (COR)</th><th class="sh-num">SL gửi</th><th>Bin</th><th>App báo</th></tr></thead><tbody>' +
       rows.map(function (x) {
         var l = x.l, off = m.split[l.corLineId], id = shE_(l.corLineId);
-        return '<tr' + (off ? ' style="opacity:.75"' : '') + '><td><b>' + shE_(l.itemCode || 'Không mã') + '</b></td><td>' + shE_(l.description) + '</td><td data-l="ĐVT"><b>' + shE_(l.unit) + '</b></td><td class="sh-num text-start text-md-end" data-l="COR">' + shE_(l.corQty) + '</td><td class="sh-num text-start text-md-end" data-l="Tồn (COR)">' + shE_(l.binQty) + '</td><td class="sh-num text-start text-md-end" data-l="SL gửi"><b>' + shE_(l.dtQty) + '</b></td><td data-l="Bin">' + shE_(l.bin) + '</td><td>' +
+        return '<tr' + (off ? ' style="opacity:.75"' : '') + '><td><b>' + shE_(l.itemCode || 'N/A') + '</b></td><td>' + shE_(l.description) + '</td><td data-l="ĐVT"><b>' + shE_(l.unit) + '</b></td><td class="sh-num text-start text-md-end" data-l="COR">' + shE_(l.corQty) + '</td><td class="sh-num text-start text-md-end" data-l="Tồn (COR)">' + shE_(l.binQty) + '</td><td class="sh-num text-start text-md-end" data-l="SL gửi"><b>' + shE_(l.dtQty) + '</b></td><td data-l="Bin">' + shE_(l.bin) + '</td><td>' +
           (l.packingNote ? '<div class="small">Ghi chú: ' + shE_(l.packingNote) + '</div>' : '') + shipFlagsHtml_(x.fl) +
-          (x.dest ? '<div class="ml-pick d-flex gap-2 mt-1"><button class="btn btn-sm btn-outline-secondary' + (off ? '' : ' on') + '" onclick="mailSplit_(\'' + id + '\',false)">Giữ</button><button class="btn btn-sm btn-outline-secondary' + (off ? ' on' : '') + '" onclick="mailSplit_(\'' + id + '\',true)">Tách DT ' + x.dest + '</button></div>' : '') + '</td></tr>';
+          (away[l.corLineId] ? '<div class="ml-pick d-flex flex-wrap gap-2 mt-1"><button class="btn btn-sm btn-outline-secondary' + (off === false ? ' on' : '') + '" onclick="mailSplit_(\'' + id + '\',false)">Đi chung ' + (main || 'phiếu này') + '</button><button class="btn btn-sm btn-outline-secondary' + (off ? ' on' : '') + '" onclick="mailSplit_(\'' + id + '\',true)">Tách sang ' + x.dest + '</button></div>' : '') + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="text-muted py-2">Mọi dòng của COR này đã nằm trong phiếu khác.</div>') +
-    (nSplit ? '<div class="small text-muted mb-2">' + nSplit + ' dòng tách ra vẫn ở Hộp thư sau khi duyệt, để lập DT khác.</div>' : '') +
+    (nSplit ? '<div class="small text-muted mb-2">' + 'Duyệt xong phiếu này, app lập tiếp phiếu riêng cho ' + nSplit + ' dòng tách ra.</div>' : '') +
     '<div class="d-flex justify-content-end gap-2 mt-3 ml-foot"><button class="btn btn-outline-secondary" onclick="mailSkip_(\'' + shE_(m.id) + '\')">Bỏ qua</button>' +
       (rows.length > nSplit ? '<button class="btn ' + (m.to ? 'btn-primary' : 'btn-outline-primary') + '" onclick="mailToDt_(false)">' + (m.to ? 'Đưa vào phiếu' : 'Mở phiếu để sửa') + '</button>' + (m.to ? '' : '<button class="btn btn-primary" onclick="mailToDt_(true)">Duyệt, chuyển kho đóng</button>') : '') + '</div></div>';
 }
 /** Đưa COR vào phiếu DT ở Hàng đi biển. go = true: đủ thông tin thì lưu và chuyển kho luôn, thiếu thì dừng ở phiếu để LOG điền. */
 function mailToDt_(go) {
-  var m = MAIL.cur;
+  var m = MAIL.cur, ask = mlAway_(mlMain_()).filter(function (l) { return m.split[l.corLineId] === undefined; });
+  if (ask.length) { showToast('Còn ' + ask.length + ' dòng ghi đi giàn khác. Chọn đi chung hay tách.', 'warning'); var nt = document.getElementById('mlAway_' + mailLineDest(ask[0].packingNote)); if (nt) nt.scrollIntoView({ block: 'center' }); return; }
   if (SHIP.cur && SHIP.dirty && !confirm('Phiếu đang mở ở Hàng đi biển có thay đổi chưa lưu. Bỏ các thay đổi đó?')) return;
   var u = mlUse_(), use = u.use, rest = use.filter(function (l) { return m.split[l.corLineId]; }).map(function (l) { return l.corLineId; });
   use = use.filter(function (l) { return !m.split[l.corLineId]; });
   var sent = {}; m.dts.forEach(function (t) { if (t.status === 'DELIVERED') sent[t.dtId] = true; }); // phiếu đã giao: không sửa được nữa, không giữ email lại
   var hold = u.ids.filter(function (id) { return !m.inDts.some(function (x) { return x.corLineId === id && sent[x.dtId]; }); });
   if (u.notes.length && !confirm('Phiếu khác cũng có khác biệt:\n' + u.notes.join('\n') + '\n\n' + (hold.length ? 'Sau phiếu này, email vẫn ở Hộp thư để sửa tiếp phiếu đó.' : 'Phiếu đó đã giao, không sửa được nữa.') + ' Tiếp tục?')) return;
-  hold.forEach(function (x) { if (rest.indexOf(x) < 0) rest.push(x); });
+  var nTach = rest.length; hold.forEach(function (x) { if (rest.indexOf(x) < 0) rest.push(x); });
   var dest = m.f.destination || mlDest_(use), base = m.to ? apiCall('ship.get', { dtId: m.to }) : shipBlankDt_(m.f.shipDate);
   MAIL.busy = true; showLoading(true);
   Promise.all([base, SHIP.list ? null : apiCall('ship.list').then(function (r) { SHIP.list = r || []; })]).then(function (x) {
@@ -11110,9 +11146,21 @@ function mailToDt_(go) {
     }
     SHIP.auto = !m.to; // 6.12.2: phiếu mới từ email, điền sẵn số manifest
     if (!m.to) Object.assign(SHIP.cur, { vehicleType: m.f.vehicleType, vehicleName: m.f.vehicleName, shipDate: m.f.shipDate, destination: dest });
-    SHIP.mail = { id: m.id, docNo: m.docNo, rest: rest };
+    SHIP.mail = { id: m.id, docNo: m.docNo, rest: rest }; SHIP.mailNext = nTach ? { id: m.id, go: go, n: nTach } : null;
     MAIL.cur = null; MAIL.data = null; shipRender_(); mlShowTab_('shipmentTab');
     shipOcm_().then(function () { if (go) shipStart_(); });
+  }).catch(mlErr_);
+}
+
+/** 6.12.3: phiếu đầu đã lưu, lập tiếp phiếu cho các dòng tách sang giàn khác, cùng chuyến. d: phiếu vừa lưu. */
+function mailNext_(d, ask) {
+  var n = SHIP.mailNext; if (!n || !n.ready) return; SHIP.mailNext = null;
+  if (ask && !confirm('Đã lưu ' + d.dtNo + '. Lập luôn phiếu cho ' + n.n + ' dòng đã tách? Chọn Hủy thì các dòng này ở lại Hộp thư.')) return;
+  mlCall_('mail.get', { id: n.id }).then(function (m) {
+    MAIL.cur = m; m.split = {}; m.to = ''; m.f = { vehicleType: d.vehicleType, vehicleName: d.vehicleName, shipDate: d.shipDate, destination: '' };
+    var use = mlUse_().use, dest = mailLineDest((use[0] || {}).packingNote); if (!use.length) { MAIL.cur = null; return; }
+    use.forEach(function (l) { if (mailLineDest(l.packingNote) !== dest) m.split[l.corLineId] = true; }); // mỗi giàn một phiếu
+    SHIP.dirty = false; mailToDt_(n.go);
   }).catch(mlErr_);
 }
 
